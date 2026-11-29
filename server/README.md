@@ -12,7 +12,11 @@ python -m pytest               # tests
 ```
 
 Variables d'environnement : `ALLOWED_ORIGINS`, `CACHE_HOURS` (12), `CACHE_MAX_ENTRIES` (1000), `RATE_LIMIT` (30/h/IP),
-`ENTSOE_TOKEN` (token API ENTSO-E, active les prix de gros), `MARKET_RATE_LIMIT` (60 mois/h/IP), `PORT` (fourni par Railway).
+`ENTSOE_TOKEN` (token API ENTSO-E, active les prix de gros),
+`RTE_BALANCING_ID` / `RTE_BALANCING_SECRET` (application RTE Balancing Energy, active `/api/desequilibre`), `MARKET_RATE_LIMIT` (60 mois/h/IP), `PORT` (fourni par Railway).
 
 Déploiement Railway : New Project → Deploy from GitHub repo → `conso_electrique`,
 puis Settings → Root Directory = `server`, et Networking → Generate Domain.
+
+Archive Ecowatt : `ecowatt_archive.py`, lancé par GitHub Actions (`.github/workflows/ecowatt.yml`) avec les
+secrets `RTE_ECOWATT_ID` / `RTE_ECOWATT_SECRET` ; il écrit `ecowatt/AAAA-MM.json` dans la branche `donnees`.

@@ -113,6 +113,27 @@
           <h3>Coût au prix de gros, par jour</h3>
           <div class="chart" data-daily></div>
         </details>
+        <details class="block tension" data-block="tension" data-tension open hidden>
+          <summary><h3>Tension réseau</h3></summary>
+          <p class="market-note">Deux signaux publiés par RTE : <strong>Ecowatt</strong> (par heure : vert, orange si le système est tendu, rouge s'il est très tendu) et le <strong>déséquilibre du système</strong> (écart entre production et consommation, en MW). Une demi-heure est « en tension » si Ecowatt est orange ou rouge, ou si le déficit dépasse le seuil.</p>
+          <p class="market-note" data-tension-note></p>
+          <div class="kpis" data-tension-kpis></div>
+          <div class="market-head">
+            <h3>Chronologie</h3>
+            <div class="inline-controls">
+              <label class="inline">Seuil de déficit (MW) <input data-threshold type="number" min="0" step="50" inputmode="numeric" /></label>
+              <label class="inline" data-tension-week-wrap hidden>Semaine affichée <select data-tension-week></select></label>
+            </div>
+          </div>
+          <div class="legend" aria-hidden="true">
+            <span><i style="background:#4ade80"></i>Ecowatt vert</span><span><i style="background:#f59e0b"></i>orange</span><span><i style="background:#b91c1c"></i>rouge</span><span><i style="background:#e7e5e4"></i>non archivé</span>
+            <span><i style="background:#3b82f6"></i>excédent</span><span><i style="background:#ea580c"></i>déficit</span>
+            <span><i style="background:#d6d3d1"></i>conso hors tension</span><span><i style="background:#f59e0b"></i>conso en déficit</span><span><i style="background:#b91c1c"></i>conso en Ecowatt orange / rouge</span>
+          </div>
+          <div class="chart" data-tension-chart></div>
+          <h3>Tes plus grosses demi-heures en tension</h3>
+          <div class="table-wrap" data-tension-table></div>
+        </details>
       </div>
       <aside class="card note">
         <strong>Bon usage de l'API</strong> — Enedis ne met à jour les données qu'une fois par jour et le quota est partagé par tous les utilisateurs de conso.boris.sh. Une requête par jour suffit : les résultats sont gardés en cache (12 h sur le relais, et pendant la session dans votre navigateur). La courbe de charge est limitée à 7 jours par appel : au-delà, l'application enchaîne plusieurs appels (5 pour 30 jours).
@@ -194,6 +215,27 @@
           <div class="chart" data-profile></div>
           <h3>Coût au prix de gros, par jour</h3>
           <div class="chart" data-daily></div>
+        </details>
+        <details class="block tension" data-block="tension" data-tension open hidden>
+          <summary><h3>Tension réseau</h3></summary>
+          <p class="market-note">Deux signaux publiés par RTE : <strong>Ecowatt</strong> (par heure : vert, orange si le système est tendu, rouge s'il est très tendu) et le <strong>déséquilibre du système</strong> (écart entre production et consommation, en MW). Une demi-heure est « en tension » si Ecowatt est orange ou rouge, ou si le déficit dépasse le seuil.</p>
+          <p class="market-note" data-tension-note></p>
+          <div class="kpis" data-tension-kpis></div>
+          <div class="market-head">
+            <h3>Chronologie</h3>
+            <div class="inline-controls">
+              <label class="inline">Seuil de déficit (MW) <input data-threshold type="number" min="0" step="50" inputmode="numeric" /></label>
+              <label class="inline" data-tension-week-wrap hidden>Semaine affichée <select data-tension-week></select></label>
+            </div>
+          </div>
+          <div class="legend" aria-hidden="true">
+            <span><i style="background:#4ade80"></i>Ecowatt vert</span><span><i style="background:#f59e0b"></i>orange</span><span><i style="background:#b91c1c"></i>rouge</span><span><i style="background:#e7e5e4"></i>non archivé</span>
+            <span><i style="background:#3b82f6"></i>excédent</span><span><i style="background:#ea580c"></i>déficit</span>
+            <span><i style="background:#d6d3d1"></i>conso hors tension</span><span><i style="background:#f59e0b"></i>conso en déficit</span><span><i style="background:#b91c1c"></i>conso en Ecowatt orange / rouge</span>
+          </div>
+          <div class="chart" data-tension-chart></div>
+          <h3>Tes plus grosses demi-heures en tension</h3>
+          <div class="table-wrap" data-tension-table></div>
         </details>
       </div>
     </section>

@@ -1,0 +1,62 @@
+name: Archive Ecowatt
+
+# RTE ne publie le signal Ecowatt que pour le jour même et les jours suivants.
+# Cette tâche l'archive deux fois par jour dans des fichiers mensuels ecowatt/AAAA-MM.json
+# de la branche « donnees », que l'application lit directement (raw.githubusercontent.com) :
+# aucun redéploiement du site ni du relais n'est nécessaire.
+#
+# Secrets du dépôt à créer (Settings > Secrets and variables > Actions) :
+#   RTE_ECOWATT_ID, RTE_ECOWATT_SECRET : identifiant et secret de l'application RTE abonnée à Ecowatt v5.
+
+on:
+  schedule:
+    - cron: '17 6,15 * * *' # heures UTC : 7 h 17 et 16 h 17 à Paris l'hiver
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ecowatt-archive
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Préparer la branche donnees
+        run: |
+          if git ls-remote --exit-code --heads origin donnees >/dev/null; then
+            git fetch --depth=1 origin donnees
+            git worktree add -B donnees data origin/donnees
+          else
+            git worktree add --detach data
+            cd data
+            git checkout --orphan donnees
+            git rm -rf --quiet .
+            printf '# Données OptiWatt\n\nBranche alimentée automatiquement (voir .github/workflows/ecowatt.yml sur master).\n\n- `ecowatt/AAAA-MM.json` : signal Ecowatt archivé (source RTE, API Ecowatt v5).\n' > README.md
+          fi
+
+      - name: Récupérer et fusionner le signal Ecowatt
+        env:
+          RTE_ECOWATT_ID: ${{ secrets.RTE_ECOWATT_ID }}
+          RTE_ECOWATT_SECRET: ${{ secrets.RTE_ECOWATT_SECRET }}
+        run: python server/ecowatt_archive.py --out data/ecowatt
+
+      - name: Publier dans la branche donnees
+        working-directory: data
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Aucun changement"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Ecowatt : archive du $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push origin donnees
