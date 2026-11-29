@@ -111,6 +111,9 @@ export function monthHeatmap(rows, { cap, width = 960 } = {}) {
   });
 }
 
+// Graphiques empilés (puissance au-dessus, prix en dessous) : mêmes marges gauche ET droite, sinon
+// Plot réduit la marge droite du graphique sans axe des x et les deux échelles horizontales divergent.
+const PAIR_MARGIN_RIGHT = 20;
 const slotTip = (d) => `${hhmm(d.slot * d.step)} – ${hhmm((d.slot + 1) * d.step)}`;
 function slotMeans(rows, slots, step) {
   const acc = new Map();
@@ -134,7 +137,7 @@ export function profileChart(power, price, { width = 720 } = {}) {
   const kw = slotMeans(power, slots, step).map((d) => ({ ...d, v: d.v / 1000 }));
   const eur = slotMeans(price, slots, step);
   const top = Plot.plot({
-    width: w, height: 150, marginLeft: 56, marginBottom: 6,
+    width: w, height: 150, marginLeft: 56, marginRight: PAIR_MARGIN_RIGHT, marginBottom: 6,
     x: { ...x, axis: null },
     y: { label: 'kW moyen', grid: true, tickFormat: (v) => fmtNum(v, 1) },
     marks: [
@@ -143,7 +146,7 @@ export function profileChart(power, price, { width = 720 } = {}) {
     ],
   });
   const bottom = Plot.plot({
-    width: w, height: 160, marginLeft: 56,
+    width: w, height: 160, marginLeft: 56, marginRight: PAIR_MARGIN_RIGHT,
     x,
     y: { label: '€/MWh moyen', grid: true },
     marks: [
@@ -192,12 +195,12 @@ export function timelineChart(points, { width = 720 } = {}) {
   const step = stepMinutesOf(points);
   const data = points.map((pt) => ({ t: new Date(pt.t.getTime() - step * 30_000), kw: pt.v / 1000, p: pt.p, end: pt.t }));
   const w = Math.min(width, 960);
-  const x = { type: 'utc', label: null, ticks: 'day', tickFormat: (d) => `${WD[d.getUTCDay()]} ${d.getUTCDate()}`, grid: true };
+  const x = { type: 'utc', label: null, ticks: 'day', tickFormat: (d) => `${WD[d.getUTCDay()]} ${d.getUTCDate()}`, grid: true, domain: timelineDomain(points) };
   const tipFmt = { x: false, y: false };
   const tipCh = { Créneau: (d) => `${fmtWall(new Date(d.end.getTime() - step * 60_000))} – ${hhmm(d.end.getUTCHours() * 60 + d.end.getUTCMinutes())}`,
     Puissance: (d) => `${fmtNum(d.kw, 2)} kW`, Prix: (d) => (d.p == null ? 'non disponible' : `${fmtNum(d.p, 1)} €/MWh`) };
   const top = Plot.plot({
-    width: w, height: 170, marginLeft: 56, marginBottom: 6,
+    width: w, height: 170, marginLeft: 56, marginRight: PAIR_MARGIN_RIGHT, marginBottom: 6,
     x: { ...x, axis: null },
     y: { label: 'kW', grid: true, tickFormat: (v) => fmtNum(v, 1) },
     marks: [
@@ -209,7 +212,7 @@ export function timelineChart(points, { width = 720 } = {}) {
   });
   const priced = data.filter((d) => d.p != null);
   const bottom = Plot.plot({
-    width: w, height: 170, marginLeft: 56,
+    width: w, height: 170, marginLeft: 56, marginRight: PAIR_MARGIN_RIGHT,
     x,
     y: { label: '€/MWh', grid: true },
     marks: [
@@ -223,6 +226,18 @@ export function timelineChart(points, { width = 720 } = {}) {
   div.className = 'profile';
   div.append(top, bottom);
   return div;
+}
+/**
+ * Domaine horizontal commun aux deux graphiques de la chronologie : du début du premier jour à la fin
+ * du dernier jour couverts par les mesures (t = fin d'intervalle), pour aligner puissance et prix.
+ */
+export function timelineDomain(points) {
+  if (!points.length) return undefined;
+  const step = stepMinutesOf(points);
+  const first = new Date(points[0].t.getTime() - step * 60_000);
+  const last = new Date(points[points.length - 1].t.getTime() - 60_000);
+  const day = (d) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  return [new Date(day(first)), new Date(day(last) + 86_400_000)];
 }
 const stepMinutesOf = (points) => (points.length > 1 ? Math.round((points[1].t - points[0].t) / 60_000) || 30 : 30);
 
