@@ -140,3 +140,16 @@ label.inline select { width: auto; }
 .offer-result tr:first-child td { border-top: none; }
 .offer-result td:last-child { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .offer-result p { margin: 0.4rem 0 0; font-size: 0.82rem; color: var(--muted); }
+
+/* ---------- Tension réseau ---------- */
+.inline-controls { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; }
+label.inline input[type=number] { width: 6.5rem; flex: 0 0 6.5rem; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.35rem 0.9rem; font-size: 0.8rem; color: var(--muted); margin: 0.2rem 0 0.4rem; }
+.legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.legend i { width: 0.75rem; height: 0.75rem; border-radius: 2px; display: inline-block; }
+.table-wrap { overflow-x: auto; }
+.table-wrap table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.table-wrap th { text-align: left; font-weight: 500; color: var(--muted); font-size: 0.8rem; padding: 0.35rem 0.5rem; }
+.table-wrap td { padding: 0.4rem 0.5rem; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.table-wrap td.num, .table-wrap th.num { text-align: right; }
+.dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-right: 0.35rem; vertical-align: baseline; }

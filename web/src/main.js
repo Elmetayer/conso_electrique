@@ -1,14 +1,16 @@
 import './style.css';
 import { aggregate, apiRange, isoDay, mergePoints, parseEnedisCsv, splitRange, stepMinutes, summarize, toCsv } from './data.js';
 import { fetchLoadCurve } from './api.js';
-import { capturedChart, dailyCostChart, exportCsv, exportPng, exportSvg, longHeatmap, monthHeatmap, placeholder, profileChart, timelineChart } from './charts.js';
+import { ECO_COLORS, ECO_LABELS, capturedChart, dailyCostChart, exportCsv, exportPng, exportSvg, longHeatmap, monthHeatmap, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
 import { demoPoints } from './demo.js';
+import { DEFAULT_THRESHOLD, attachTension, demoTension, fetchEcowatt, fetchImbalance, monthsBetween, summarizeTension, tensionState, topTension } from './tension.js';
 import { attachPrices, capturedBy, capturedUnit, compareOffer, demoLoads, demoPrices, fetchDayAhead, parseEuro, pointsIn, priceRange, summarizeMarket, weekWindows } from './prices.js';
 
 const CAP_OPTIONS = [3, 6, 9, 12, 15, 18, 24, 30, 36];
 const STORE_KEY = 'optiwatt.settings';
 const BLOCKS_KEY = 'optiwatt.blocs'; // blocs repliés ou dépliés (heatmap, prix…), gardés sur l'appareil
-const OFFER_KEY = 'optiwatt.offre'; // prix du kWh de l'offre, pour la comparaison au prix de gros
+const OFFER_KEY = 'optiwatt.offre';
+const THRESHOLD_KEY = 'optiwatt.seuil'; // seuil de déficit (MW) de la section Tension réseau // prix du kWh de l'offre, pour la comparaison au prix de gros
 const panels = [];
 const ENV_PROXY = import.meta.env.VITE_PROXY_URL ?? '';
 /** URL du relais (paramètres avancés de l'onglet API, sinon celle de la configuration du site). */
@@ -67,6 +69,11 @@ function renderKpis(el, s, m) {
       ['Facteur de forme', `× ${fmt(m.shape, 2)}`, m.shape > 1 ? 'ton profil coûte plus cher que le profil moyen français' : 'ton profil coûte moins cher que le profil moyen français'],
     );
   }
+  renderTiles(el, tiles);
+}
+
+/** Tuiles d'indicateurs : [[libellé, valeur, précision], …]. */
+function renderTiles(el, tiles) {
   el.replaceChildren(...tiles.map(([label, value, sub]) => {
     const div = document.createElement('div');
     div.className = 'kpi';
@@ -80,7 +87,7 @@ function renderKpis(el, s, m) {
 
 /** Un « panneau » = formulaire + zone de résultat d'un onglet. */
 function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
-  const state = { points: null, chart: null, priced: null, priceError: '', demo: false, loadId: 0 };
+  const state = { points: null, chart: null, priced: null, priceError: '', demo: false, loadId: 0, tension: null, tensionError: '', tensionLoadId: 0 };
   const chartEl = panelEl.querySelector('[data-chart]');
   const kpisEl = panelEl.querySelector('[data-kpis]');
   const exportsEl = panelEl.querySelector('[data-exports]');
@@ -127,6 +134,127 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
     store.set(OFFER_KEY, offerEl.value.trim() || null);
     for (const p of panels) p.syncOffer(offerEl.value);
   });
+
+  // ---------- Tension réseau (Ecowatt archivé + déséquilibre RTE) ----------
+  const tensionEl = panelEl.querySelector('[data-tension]');
+  const tensionNoteEl = panelEl.querySelector('[data-tension-note]');
+  const tensionKpisEl = panelEl.querySelector('[data-tension-kpis]');
+  const tensionChartEl = panelEl.querySelector('[data-tension-chart]');
+  const tensionTableEl = panelEl.querySelector('[data-tension-table]');
+  const tensionWeekWrap = panelEl.querySelector('[data-tension-week-wrap]');
+  const tensionWeekEl = panelEl.querySelector('[data-tension-week]');
+  const thresholdEl = panelEl.querySelector('[data-threshold]');
+  thresholdEl.value = store.get(THRESHOLD_KEY, DEFAULT_THRESHOLD);
+  const threshold = () => { const v = Number(thresholdEl.value); return Number.isFinite(v) && v >= 0 ? v : DEFAULT_THRESHOLD; };
+  thresholdEl.addEventListener('change', () => {
+    store.set(THRESHOLD_KEY, threshold());
+    for (const p of panels) p.syncThreshold(String(threshold()));
+  });
+  tensionWeekEl.addEventListener('change', () => renderTension(chartEl.clientWidth || 720));
+
+  async function loadTension() {
+    const id = ++state.tensionLoadId;
+    const points = state.points;
+    const errors = [];
+    let data;
+    if (state.demo) data = demoTension(points);
+    else {
+      const { debut, fin } = priceRange(points);
+      const key = `optiwatt.tension|${debut}|${fin}`;
+      const cached = cache.get(key);
+      if (cached) data = { hours: new Map(cached.h), days: new Set(cached.d), imb: new Map(cached.i), step: cached.s };
+      else {
+        const [eco, imb] = await Promise.allSettled([
+          fetchEcowatt(monthsBetween(debut, fin)),
+          fetchImbalance({ baseUrl: relayUrl(), debut, fin }),
+        ]);
+        for (const r of [eco, imb]) if (r.status === 'rejected') errors.push(r.reason.message);
+        data = { hours: eco.value?.hours ?? new Map(), days: eco.value?.days ?? new Set(), imb: imb.value?.imb ?? new Map(), step: imb.value?.step ?? 15 };
+        if (!errors.length) cache.set(key, { h: [...data.hours], d: [...data.days], i: [...data.imb], s: data.step });
+      }
+    }
+    if (id !== state.tensionLoadId) return;
+    state.tension = attachTension(points, data);
+    state.tensionError = errors.join(' ');
+    panel.render();
+  }
+
+  function renderTension(width) {
+    if (!state.tension) { tensionEl.hidden = true; return; }
+    tensionEl.hidden = false;
+    const thr = threshold();
+    const pts = state.priced ? state.tension.map((pt, i) => ({ ...pt, p: state.priced[i]?.p ?? null })) : state.tension;
+    const s = summarizeTension(pts, thr);
+    const notes = [];
+    if (state.demo) notes.push('Signaux fictifs (données d’exemple) : Ecowatt « archivé » sur les 60 derniers jours.');
+    else {
+      notes.push(s.ecoDays
+        ? `Ecowatt archivé sur ${s.ecoDays} jour${s.ecoDays > 1 ? 's' : ''} de la période : RTE ne publie pas l'historique, l'archive commence à sa mise en service.`
+        : 'Aucun jour de la période dans l’archive Ecowatt : RTE ne publie pas l’historique, l’archive commence à sa mise en service.');
+      if (s.imbCoverage < 0.999) notes.push(`Déséquilibre disponible pour ${fmt(s.imbCoverage * 100)} % des mesures.`);
+    }
+    if (state.tensionError) notes.push(state.tensionError);
+    tensionNoteEl.textContent = notes.join(' ');
+    tensionNoteEl.dataset.kind = state.tensionError ? 'error' : '';
+    renderTiles(tensionKpisEl, [
+      ['Conso en Ecowatt orange / rouge', s.ecoShare == null ? '—' : `${fmt(s.ecoKWh, 1)} kWh`,
+        s.ecoShare == null ? 'aucun jour archivé sur la période' : `${fmt(s.ecoShare * 100, 1)} % · sur les ${s.ecoDays} j archivés`],
+      ['Conso en déficit marqué', s.imbCoverage ? `${fmt(s.deficitKWh, 1)} kWh` : '—',
+        s.imbCoverage ? `${fmt(s.deficitShare * 100, 1)} % · déficit > ${fmt(thr)} MW` : 'déséquilibre indisponible'],
+      ['Heures de tension', `${fmt(s.tensionHours, s.tensionHours < 10 ? 1 : 0)} h`, 'Ecowatt orange / rouge ou déficit marqué'],
+      ['Coût spot de ces heures', s.tensionCostShare == null ? '—' : `${fmt(s.tensionCost, 2)} €`,
+        s.tensionCostShare == null ? 'prix de gros indisponibles' : `${fmt(s.tensionCostShare * 100)} % de la valorisation`],
+    ]);
+    const windows = weekWindows(pts);
+    const long = windows.length > 1;
+    tensionWeekWrap.hidden = !long;
+    if (long && tensionWeekEl.options.length !== windows.length) {
+      tensionWeekEl.replaceChildren(...windows.map((w, i) => new Option(w.label, String(i))));
+    }
+    const shown = long ? pointsIn(pts, windows[+tensionWeekEl.value || 0]) : pts;
+    tensionChartEl.replaceChildren(tensionChart(shown, { width, threshold: thr, state: (pt) => tensionState(pt, thr) }));
+    renderTensionTable(topTension(pts, thr, 8), thr);
+  }
+
+  function renderTensionTable(rows, thr) {
+    if (!rows.length) {
+      tensionTableEl.innerHTML = '<p class="market-note">Aucune demi-heure en tension sur la période avec ce seuil.</p>';
+      return;
+    }
+    const step = stepMinutes(state.points);
+    const table = document.createElement('table');
+    table.innerHTML = '<thead><tr><th>Créneau</th><th>Signal RTE</th><th class="num">Déséquilibre</th><th class="num">Ta conso</th><th class="num">Prix spot</th></tr></thead><tbody></tbody>';
+    const body = table.querySelector('tbody');
+    for (const pt of rows) {
+      const s = new Date(pt.t.getTime() - step * 60_000);
+      const day = `${['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'][s.getUTCDay()]} ${String(s.getUTCDate()).padStart(2, '0')}/${String(s.getUTCMonth() + 1).padStart(2, '0')}`;
+      const hm = (d) => `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+      const deficit = pt.imb != null && pt.imb < -thr;
+      const eco = pt.eco != null && pt.eco >= 2;
+      const tr = document.createElement('tr');
+      const cells = [
+        `${day} · ${hm(s)}–${hm(pt.t)}`,
+        [eco ? `Ecowatt ${ECO_LABELS[pt.eco]}` : '', deficit ? 'déficit' : ''].filter(Boolean).join(' + '),
+        pt.imb == null ? '—' : `${fmt(pt.imb)} MW`,
+        `${fmt((pt.v * step) / 60 / 1000, 2)} kWh`,
+        pt.p == null ? '—' : `${fmt(pt.p)} €/MWh`,
+      ];
+      cells.forEach((text, i) => {
+        const td = document.createElement('td');
+        if (i >= 2) td.className = 'num';
+        if (i === 1) {
+          const dot = document.createElement('span');
+          dot.className = 'dot';
+          dot.style.background = eco ? ECO_COLORS[pt.eco] : '#f59e0b';
+          td.append(dot);
+        }
+        td.append(text.charAt(0).toUpperCase() + text.slice(1));
+        tr.append(td);
+      });
+      body.append(tr);
+    }
+    tensionTableEl.replaceChildren(table);
+  }
 
   /** Chronologie conso × prix ; au-delà de 8 jours, une semaine à la fois (sélecteur). */
   function renderTimeline() {
@@ -219,12 +347,15 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
   const panel = {
     state,
     status(msg, kind = '') { statusEl.textContent = msg; statusEl.dataset.kind = kind; },
+    syncThreshold(value) { if (thresholdEl.value !== value) thresholdEl.value = value; if (state.tension) renderTension(chartEl.clientWidth || 720); },
     syncOffer(value) { if (offerEl.value !== value) offerEl.value = value; if (state.priced) renderOffer(summarizeMarket(state.priced)); },
     setPoints(points, { demo = false } = {}) {
-      Object.assign(state, { points, demo, priced: null, priceError: '' });
+      Object.assign(state, { points, demo, priced: null, priceError: '', tension: null, tensionError: '' });
       weekEl.replaceChildren();
+      tensionWeekEl.replaceChildren();
       panel.render();
       loadPrices();
+      loadTension();
     },
     render() {
       if (panelEl.hidden) return;
@@ -239,6 +370,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
       capEl.disabled = !power;
       const width = chartEl.clientWidth || 720;
       const market = renderMarket(step, width);
+      renderTension(width);
       renderKpis(kpisEl, summarize(state.points), market);
       blocksBar.hidden = false;
       syncToggleAll();
