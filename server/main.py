@@ -12,7 +12,8 @@ l'absence d'en-têtes CORS, tout en restant « bon citoyen » vis-à-vis du serv
 - limite de RATE_LIMIT requêtes amont par heure et par IP cliente ;
 - une page de blocage (HTML Cloudflare) est convertie en erreur JSON explicite.
 
-Il sert aussi les prix day-ahead France (GET /api/prix_day_ahead?debut=&fin=),
+Il sert le déséquilibre du système publié par RTE (GET /api/desequilibre?debut=&fin=,
+voir reseau.py), avec le même cache mensuel. Il sert aussi les prix day-ahead France (GET /api/prix_day_ahead?debut=&fin=),
 lus sur la plateforme ENTSO-E avec le token ENTSOE_TOKEN (voir marche.py) :
 mis en cache par mois, 30 jours pour un mois terminé, 1 heure sinon.
 
@@ -36,6 +37,7 @@ from datetime import date, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import marche
+import reseau
 
 UPSTREAM = os.environ.get("UPSTREAM", "https://conso.boris.sh")
 ALLOWED_ORIGINS = {o.strip() for o in os.environ.get(
@@ -56,6 +58,7 @@ PATH_RE = re.compile(r"^/api/([a-z_]+)$")
 _cache: OrderedDict[str, tuple[float, int, bytes]] = OrderedDict()  # ordre d'insertion = du plus ancien au plus récent
 _hits: dict[str, list[float]] = {}
 _prices: dict[str, tuple[float, list]] = {}  # mois 'AAAA-MM' -> (horodatage, points)
+_imbalance: dict[str, tuple[float, list]] = {}  # idem pour le déséquilibre RTE
 _lock = threading.Lock()
 
 
@@ -118,26 +121,37 @@ def price_ttl(month: str, today: date) -> float:
     return 30 * 86400 if today >= nxt + timedelta(days=2) else 3600
 
 
-def get_prices(debut: date, fin: date, client: str, now: float | None = None) -> tuple[list, str]:
-    """Prix au pas de 15 min sur [debut, fin[ (heure de Paris), via le cache mensuel."""
+def get_monthly(store: dict, fetch, prefix: str, debut: date, fin: date, client: str,
+                now: float | None = None) -> tuple[list, str]:
+    """Séries mensuelles en cache (prix, déséquilibre) assemblées sur [debut, fin[ (heure de Paris)."""
     now = now or time.time()
     today = datetime.fromtimestamp(now).date()
     points, origin = [], "HIT"
     for month in marche.months_between(debut, fin):
         with _lock:
-            hit = _prices.get(month)
+            hit = store.get(month)
         if hit and now - hit[0] < price_ttl(month, today):
             month_points = hit[1]
         else:
-            if not allow_request("marche:" + client, now, MARKET_RATE_LIMIT):
-                raise marche.MarketError(429, "Limite de requêtes de prix atteinte, réessayez plus tard")
-            month_points = marche.fetch_month(month, ENTSOE_TOKEN)
+            if not allow_request(prefix + client, now, MARKET_RATE_LIMIT):
+                raise marche.MarketError(429, "Limite de requêtes atteinte, réessayez plus tard")
+            month_points = fetch(month)
             origin = "MISS"
             with _lock:
-                _prices[month] = (now, month_points)
+                store[month] = (now, month_points)
         points.extend(month_points)
     lo, hi = debut.isoformat(), fin.isoformat()
     return [p for p in points if lo <= p[0][:10] < hi], origin
+
+
+def get_prices(debut: date, fin: date, client: str, now: float | None = None) -> tuple[list, str]:
+    """Prix au pas de 15 min sur [debut, fin[ (heure de Paris), via le cache mensuel."""
+    return get_monthly(_prices, lambda m: marche.fetch_month(m, ENTSOE_TOKEN), "marche:", debut, fin, client, now)
+
+
+def get_imbalance(debut: date, fin: date, client: str, now: float | None = None) -> tuple[list, str]:
+    """Déséquilibre RTE sur [debut, fin[ (heure de Paris), via le cache mensuel."""
+    return get_monthly(_imbalance, reseau.fetch_month, "reseau:", debut, fin, client, now)
 
 
 def parse_range(query: str) -> tuple[date, date]:
@@ -206,6 +220,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(403, "Origine non autorisée")
         if url.path == "/api/prix_day_ahead":
             return self._serve_prices(url.query, cors)
+        if url.path in ("/api/desequilibre", "/api/desequilibre/brut"):
+            return self._serve_imbalance(url.path, url.query, cors)
         m = PATH_RE.match(url.path)
         if not m or m.group(1) not in TYPES:
             return self._json(404, "Type de données inconnu", cors)
@@ -251,10 +267,37 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, json.dumps(body, separators=(",", ":")).encode(), cors, cache=origin)
 
 
+    def _serve_imbalance(self, path: str, query: str, cors: dict[str, str]):
+        if not reseau.configured():
+            return self._json(503, "Le déséquilibre RTE n'est pas configuré sur ce relais (RTE_BALANCING_ID / RTE_BALANCING_SECRET)", cors)
+        client = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+        try:
+            if path.endswith("/brut"):  # réponse RTE brute d'une journée, pour caler la lecture
+                if not allow_request("reseau:" + client, limit=MARKET_RATE_LIMIT):
+                    raise marche.MarketError(429, "Limite de requêtes atteinte, réessayez plus tard")
+                day = date.fromisoformat(parse_qs(query).get("jour", [""])[0]).isoformat()
+                return self._send(200, json.dumps(reseau.fetch_raw(day), ensure_ascii=False).encode()[:200_000], cors)
+            debut, fin = parse_range(query)
+            points, origin = get_imbalance(debut, fin, client)
+        except ValueError:
+            return self._json(400, "Paramètre 'jour' attendu au format AAAA-MM-JJ", cors)
+        except marche.MarketError as e:
+            return self._json(e.status, str(e), cors)
+        body = {
+            "source": "RTE - Balancing Energy (imbalance_data)",
+            "unite": "MW",
+            "convention": "positif = système excédentaire, négatif = système déficitaire",
+            "horodatage": "début d'intervalle, heure de Paris",
+            "points": points,
+        }
+        self._send(200, json.dumps(body, separators=(",", ":")).encode(), cors, cache=origin)
+
+
 def main():
     port = int(os.environ.get("PORT", "8787"))
     print(f"OptiWatt relay sur le port {port} — origines autorisées : {', '.join(sorted(ALLOWED_ORIGINS))}"
-          f" — prix ENTSO-E : {'activés' if ENTSOE_TOKEN else 'non configurés'}", flush=True)
+          f" — prix ENTSO-E : {'activés' if ENTSOE_TOKEN else 'non configurés'}"
+          f" — déséquilibre RTE : {'activé' if reseau.configured() else 'non configuré'}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
 
 

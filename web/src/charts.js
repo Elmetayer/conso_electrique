@@ -271,6 +271,64 @@ export function capturedChart(rows, { width = 720 } = {}) {
   });
 }
 
+
+// ---------- Tension réseau ----------
+export const ECO_COLORS = { 0: '#15803d', 1: '#4ade80', 2: '#f59e0b', 3: '#b91c1c' };
+export const ECO_LABELS = { 0: 'vert (production décarbonée)', 1: 'vert', 2: 'orange', 3: 'rouge' };
+const STATE_COLORS = { ok: '#d6d3d1', deficit: '#f59e0b', eco: '#b91c1c' };
+
+/**
+ * Chronologie de la tension : bande Ecowatt (gris = jour non archivé), déséquilibre du système
+ * (bleu = excédent, orange = déficit, seuil en pointillés) et puissance consommée colorée selon
+ * l'état du réseau. Trois graphiques empilés, même domaine et mêmes marges.
+ * `points` = mesures enrichies par attachTension(), `state(pt)` = 'ok' | 'deficit' | 'eco'.
+ */
+export function tensionChart(points, { width = 720, threshold = 600, state } = {}) {
+  const step = stepMinutesOf(points);
+  const data = points.map((pt) => ({ ...pt, x1: new Date(pt.t.getTime() - step * 60_000), x2: pt.t, kw: pt.v / 1000, st: state(pt) }));
+  const w = Math.min(width, 960);
+  const x = { type: 'utc', label: null, ticks: 'day', tickFormat: (d) => `${WD[d.getUTCDay()]} ${d.getUTCDate()}`, grid: true, domain: timelineDomain(points) };
+  const common = { width: w, marginLeft: 56, marginRight: PAIR_MARGIN_RIGHT };
+  const slot = (d) => `${fmtWall(d.x1)} – ${hhmm(d.x2.getUTCHours() * 60 + d.x2.getUTCMinutes())}`;
+  const tipCh = {
+    Créneau: slot,
+    Ecowatt: (d) => (d.eco == null ? 'non archivé' : ECO_LABELS[d.eco]),
+    Déséquilibre: (d) => (d.imb == null ? 'non publié' : `${fmtNum(d.imb, 0)} MW`),
+    Puissance: (d) => `${fmtNum(d.kw, 2)} kW`,
+  };
+  const eco = Plot.plot({
+    ...common, height: 46, marginTop: 4, marginBottom: 4,
+    x: { ...x, axis: null }, y: { axis: null, domain: [0, 1] },
+    marks: [Plot.rectY(data, { x1: 'x1', x2: 'x2', y1: 0, y2: 1, fill: (d) => (d.eco == null ? '#e7e5e4' : ECO_COLORS[d.eco]), channels: tipCh, tip: { format: { x1: false, x2: false, y1: false, y2: false, fill: false } } })],
+  });
+  const withImb = data.filter((d) => d.imb != null);
+  const imb = Plot.plot({
+    ...common, height: 150, marginBottom: 6,
+    x: { ...x, axis: null },
+    y: { label: 'MW (+ excédent / − déficit)', grid: true },
+    marks: [
+      Plot.rectY(withImb, { x1: 'x1', x2: 'x2', y1: 0, y2: 'imb', fill: (d) => (d.imb < 0 ? '#ea580c' : '#3b82f6'), fillOpacity: 0.8 }),
+      Plot.ruleY([0]),
+      Plot.ruleY([-threshold], { stroke: '#b91c1c', strokeDasharray: '4 3' }),
+      Plot.tip(withImb, Plot.pointerX({ x: (d) => d.x1, y: 'imb', channels: tipCh, format: { x: false, y: false } })),
+    ],
+  });
+  const conso = Plot.plot({
+    ...common, height: 160,
+    x,
+    y: { label: 'kW', grid: true, tickFormat: (v) => fmtNum(v, 1) },
+    marks: [
+      Plot.rectY(data, { x1: 'x1', x2: 'x2', y1: 0, y2: 'kw', fill: (d) => STATE_COLORS[d.st] }),
+      Plot.ruleY([0]),
+      Plot.tip(data, Plot.pointerX({ x: (d) => d.x1, y: 'kw', channels: tipCh, format: { x: false, y: false } })),
+    ],
+  });
+  const div = document.createElement('div');
+  div.className = 'profile';
+  div.append(eco, imb, conso);
+  return div;
+}
+
 /** Message affiché à la place d'un graphique. */
 export function placeholder(message) {
   const div = document.createElement('div');
