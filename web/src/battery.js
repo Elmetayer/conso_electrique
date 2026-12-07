@@ -264,7 +264,7 @@ export function agedParams(params, age) {
  * à mi-année (0,5 an, 1,5 an…), ramenée à 12 mois puis cumulée. Hypothèse : chaque année ressemble à
  * la période chargée (conso et prix) ; idéalement, charger un an complet.
  */
-export function simulateLifetime(points, params = {}) {
+export function simulateLifetime(points, params = {}, onProgress = () => {}) {
   const P = { ...DEFAULT_BATTERY, ...params };
   const years = Math.max(1, Math.round(P.warrantyYears));
   const first = simulateBattery(points, agedParams(P, 0.5));
@@ -275,6 +275,7 @@ export function simulateLifetime(points, params = {}) {
     const r = y === 0 ? first : simulateBattery(points, { ...agedParams(P, y + 0.5), _shadowEurPerMWh: shadow });
     const age = y + 0.5;
     cumul += r.summary.savingsPerYear;
+    onProgress((y + 1) / years);
     byYear.push({ year: y + 1, capacityKWh: agedParams(P, age).capacityKWh, roundTrip: agedParams(P, age).roundTrip, savings: r.summary.savingsPerYear, cumul });
   }
   return { first, byYear, total: cumul, payback: paybackYears(byYear, P.batteryPrice) };
@@ -311,4 +312,41 @@ export function periodCoverage(points) {
 /** Mesures comprises entre deux jours inclus ('AAAA-MM-JJ'), selon le début d'intervalle. */
 export function pointsBetween(points, from, to) {
   return points.filter((x) => { const d = new Date(x.t.getTime() - 60_000).toISOString().slice(0, 10); return (!from || d >= from) && (!to || d <= to); });
+}
+
+const hm = (min) => { const h = Math.floor(min / 60); const m = min % 60; return m ? `${h} h ${String(m).padStart(2, '0')}` : `${h} h`; };
+const listFr = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} et ${xs.at(-1)}`);
+const num = (v, d = 0) => v.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
+
+/** Stratégie expliquée en quelques phrases, à partir du bilan et du profil par créneau. */
+export function explainStrategy(result) {
+  const { summary: s, profile, params: P } = result;
+  if (s.chargedKWh < 1e-6) {
+    return ['Sur cette période, aucun cycle ne rapporte assez pour couvrir les pertes : la batterie reste au repos.'];
+  }
+  const charge = mainWindows(profile, 'charge').map((w) => `${hm(w.start)} – ${hm(w.end)}`);
+  const discharge = mainWindows(profile, 'discharge').map((w) => `${hm(w.start)} – ${hm(w.end)}`);
+  const out = [
+    `La batterie se charge surtout ${listFr(charge)}, quand le prix est bas (${num(s.avgChargePrice)} €/MWh en moyenne), `
+    + `et restitue son énergie ${listFr(discharge)}, à la place d'une électricité à ${num(s.avgDischargePrice)} €/MWh en moyenne.`,
+  ];
+  if (s.cycleCapPerDay > 0 && s.shadowPrice > 0.5) {
+    out.push(`Pour rester dans les ${num(P.warrantyCycles)} cycles garantis sur ${num(P.warrantyYears)} ans (${num(s.cycleCapPerDay, 2)} par jour en moyenne), `
+      + `un cycle n'est lancé que si l'écart de prix dépasse environ ${num(s.shadowPrice)} €/MWh, en plus des pertes (rendement ${num(P.roundTrip * 100)} %).`);
+  } else {
+    out.push(`Un cycle est lancé dès que l'écart de prix couvre les pertes (rendement ${num(P.roundTrip * 100)} %)`
+      + (s.cycleCapPerDay > 0 ? ` : la limite de ${num(P.warrantyCycles)} cycles garantis n'est pas atteinte.` : '.'));
+  }
+  if (s.exportedKWh > 0.01) out.push(`${num(s.exportedKWh, 1)} kWh sont revendus au réseau au prix spot.`);
+  return out;
+}
+
+/** Puissances (kW) de chaque pas : réseau → conso, batterie → conso, réseau → batterie, batterie → réseau. */
+export function coverageFlows(detail) {
+  if (!detail.length) return [];
+  const h = detail.length > 1 ? (detail[1].t - detail[0].t) / 3_600_000 : 0.5;
+  return detail.map((x) => {
+    const toLoad = Math.min(x.discharge, x.load);
+    return { t: x.t, step: h, load: x.load / h, gridToLoad: (x.load - toLoad) / h, battToLoad: toLoad / h, gridToBatt: x.charge / h, battToGrid: (x.discharge - toLoad) / h };
+  });
 }

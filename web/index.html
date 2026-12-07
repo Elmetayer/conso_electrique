@@ -134,6 +134,79 @@
           <h3>Tes plus grosses demi-heures en tension</h3>
           <div class="table-wrap" data-tension-table></div>
         </details>
+        <details class="block battery" data-block="batterie" data-battery open hidden>
+          <summary><h3>Simuler une batterie</h3></summary>
+          <p class="market-note">Hypothèse : un contrat dont le prix suit le prix spot (day-ahead). L'application cherche, demi-heure par demi-heure, quand charger et décharger une batterie pour réduire ce coût, en ne connaissant chaque jour que les prix publiés (ceux du lendemain sont connus vers 13 h).</p>
+          <form class="battery-form" data-battery-form novalidate>
+            <fieldset>
+              <legend>Période simulée</legend>
+              <div class="bgrid">
+                <label>Du <input type="date" name="from" /></label>
+                <label>Au <input type="date" name="to" /></label>
+                <div class="coverage"><span>Couverture d'une année</span><div class="months" data-months></div><small data-coverage-text></small></div>
+              </div>
+              <p class="note-box" data-coverage-note></p>
+            </fieldset>
+            <fieldset>
+              <legend>Batterie</legend>
+              <div class="bgrid">
+                <label>Capacité utile (kWh) <input name="capacityKWh" type="number" min="0.5" step="0.5" value="5" /></label>
+                <label>Puissance max (kW) <input name="powerKW" type="number" min="0.1" step="0.1" value="2.5" /><small>charge et décharge</small></label>
+                <label>Rendement (%) <input name="roundTrip" type="number" min="50" max="100" step="1" value="92" /><small>part de l'énergie chargée qui est restituée</small></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Garantie du constructeur</legend>
+              <div class="bgrid four">
+                <label>Durée (ans) <input name="warrantyYears" type="number" min="1" max="30" step="1" value="10" /></label>
+                <label>Cycles garantis <input name="warrantyCycles" type="number" min="0" step="100" value="6000" /><small>0 = sans limite</small></label>
+                <label>Capacité garantie (%) <input name="capacityRetention" type="number" min="0" max="100" step="1" value="90" /><small>en fin de garantie</small></label>
+                <label>Rendement garanti (%) <input name="efficiencyRetention" type="number" min="0" max="100" step="1" value="90" /><small>du rendement initial, en fin de garantie</small></label>
+              </div>
+            </fieldset>
+            <details class="advanced">
+              <summary>Paramètres de la stratégie</summary>
+              <div class="bgrid">
+                <label>Charge mini (%) <input name="socMin" type="number" min="0" max="90" step="5" value="10" /></label>
+                <label>Charge maxi (%) <input name="socMax" type="number" min="10" max="100" step="5" value="100" /></label>
+                <label>Charge au départ (%) <input name="socInit" type="number" min="0" max="100" step="5" value="10" /><small>bornée à la plage ci-contre</small></label>
+                <label>Réseau et taxes (€/kWh soutiré) <input name="gridFeeEurPerKWh" type="number" min="0" step="0.01" value="0" /><small>les pertes augmentent le soutirage</small></label>
+                <label>Prix de la batterie installée (€) <input name="batteryPrice" type="number" min="0" step="100" placeholder="facultatif" /><small>pour le temps de retour</small></label>
+                <label class="check"><input name="allowExport" type="checkbox" /> Réinjecter au réseau (au prix spot)</label>
+              </div>
+            </details>
+            <div class="actions">
+              <button type="submit" data-battery-run>Lancer la simulation</button>
+              <span class="status" data-battery-status></span>
+            </div>
+          </form>
+          <div data-battery-result hidden>
+            <div class="kpis" data-battery-kpis></div>
+            <div class="battery-grid">
+              <div class="offer-result" data-battery-bilan></div>
+              <div class="note-box strategy" data-battery-strategy></div>
+            </div>
+            <div class="market-head">
+              <h3>Semaine type</h3>
+              <label class="inline" data-bweek-wrap hidden>Semaine affichée <select data-bweek></select></label>
+            </div>
+            <div class="legend" aria-hidden="true"><span><i style="background:#3b82f6"></i>charge (depuis le réseau)</span><span><i style="background:#ea580c"></i>décharge (consommation évitée)</span></div>
+            <div class="chart" data-battery-week></div>
+            <h3>Comment ta consommation est couverte</h3>
+            <p class="market-note">À chaque instant, ta consommation (trait noir) est fournie par le réseau (gris) ou par la batterie (orange). Au-dessus de la courbe, le réseau recharge la batterie (bleu).</p>
+            <div class="chart" data-battery-cover></div>
+            <div class="battery-grid">
+              <div><h3>Profil moyen par créneau</h3><div class="chart" data-battery-profile></div></div>
+              <div><h3>Sur la durée de garantie</h3><div class="chart" data-battery-life></div></div>
+            </div>
+            <div class="market-head">
+              <h3>Économie selon la capacité</h3>
+              <button type="button" class="ghost small" data-battery-sweep>Calculer</button>
+            </div>
+            <p class="market-note" data-sweep-note>Rejoue la simulation pour 2 à 15 kWh (puissance proportionnelle à celle choisie). Compter quelques secondes pour une année de données.</p>
+            <div class="chart" data-battery-sweep-chart></div>
+          </div>
+        </details>
       </div>
       <aside class="card note">
         <strong>Bon usage de l'API</strong> — Enedis ne met à jour les données qu'une fois par jour et le quota est partagé par tous les utilisateurs de conso.boris.sh. Une requête par jour suffit : les résultats sont gardés en cache (12 h sur le relais, et pendant la session dans votre navigateur). La courbe de charge est limitée à 7 jours par appel : au-delà, l'application enchaîne plusieurs appels (5 pour 30 jours).
@@ -236,6 +309,79 @@
           <div class="chart" data-tension-chart></div>
           <h3>Tes plus grosses demi-heures en tension</h3>
           <div class="table-wrap" data-tension-table></div>
+        </details>
+        <details class="block battery" data-block="batterie" data-battery open hidden>
+          <summary><h3>Simuler une batterie</h3></summary>
+          <p class="market-note">Hypothèse : un contrat dont le prix suit le prix spot (day-ahead). L'application cherche, demi-heure par demi-heure, quand charger et décharger une batterie pour réduire ce coût, en ne connaissant chaque jour que les prix publiés (ceux du lendemain sont connus vers 13 h).</p>
+          <form class="battery-form" data-battery-form novalidate>
+            <fieldset>
+              <legend>Période simulée</legend>
+              <div class="bgrid">
+                <label>Du <input type="date" name="from" /></label>
+                <label>Au <input type="date" name="to" /></label>
+                <div class="coverage"><span>Couverture d'une année</span><div class="months" data-months></div><small data-coverage-text></small></div>
+              </div>
+              <p class="note-box" data-coverage-note></p>
+            </fieldset>
+            <fieldset>
+              <legend>Batterie</legend>
+              <div class="bgrid">
+                <label>Capacité utile (kWh) <input name="capacityKWh" type="number" min="0.5" step="0.5" value="5" /></label>
+                <label>Puissance max (kW) <input name="powerKW" type="number" min="0.1" step="0.1" value="2.5" /><small>charge et décharge</small></label>
+                <label>Rendement (%) <input name="roundTrip" type="number" min="50" max="100" step="1" value="92" /><small>part de l'énergie chargée qui est restituée</small></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Garantie du constructeur</legend>
+              <div class="bgrid four">
+                <label>Durée (ans) <input name="warrantyYears" type="number" min="1" max="30" step="1" value="10" /></label>
+                <label>Cycles garantis <input name="warrantyCycles" type="number" min="0" step="100" value="6000" /><small>0 = sans limite</small></label>
+                <label>Capacité garantie (%) <input name="capacityRetention" type="number" min="0" max="100" step="1" value="90" /><small>en fin de garantie</small></label>
+                <label>Rendement garanti (%) <input name="efficiencyRetention" type="number" min="0" max="100" step="1" value="90" /><small>du rendement initial, en fin de garantie</small></label>
+              </div>
+            </fieldset>
+            <details class="advanced">
+              <summary>Paramètres de la stratégie</summary>
+              <div class="bgrid">
+                <label>Charge mini (%) <input name="socMin" type="number" min="0" max="90" step="5" value="10" /></label>
+                <label>Charge maxi (%) <input name="socMax" type="number" min="10" max="100" step="5" value="100" /></label>
+                <label>Charge au départ (%) <input name="socInit" type="number" min="0" max="100" step="5" value="10" /><small>bornée à la plage ci-contre</small></label>
+                <label>Réseau et taxes (€/kWh soutiré) <input name="gridFeeEurPerKWh" type="number" min="0" step="0.01" value="0" /><small>les pertes augmentent le soutirage</small></label>
+                <label>Prix de la batterie installée (€) <input name="batteryPrice" type="number" min="0" step="100" placeholder="facultatif" /><small>pour le temps de retour</small></label>
+                <label class="check"><input name="allowExport" type="checkbox" /> Réinjecter au réseau (au prix spot)</label>
+              </div>
+            </details>
+            <div class="actions">
+              <button type="submit" data-battery-run>Lancer la simulation</button>
+              <span class="status" data-battery-status></span>
+            </div>
+          </form>
+          <div data-battery-result hidden>
+            <div class="kpis" data-battery-kpis></div>
+            <div class="battery-grid">
+              <div class="offer-result" data-battery-bilan></div>
+              <div class="note-box strategy" data-battery-strategy></div>
+            </div>
+            <div class="market-head">
+              <h3>Semaine type</h3>
+              <label class="inline" data-bweek-wrap hidden>Semaine affichée <select data-bweek></select></label>
+            </div>
+            <div class="legend" aria-hidden="true"><span><i style="background:#3b82f6"></i>charge (depuis le réseau)</span><span><i style="background:#ea580c"></i>décharge (consommation évitée)</span></div>
+            <div class="chart" data-battery-week></div>
+            <h3>Comment ta consommation est couverte</h3>
+            <p class="market-note">À chaque instant, ta consommation (trait noir) est fournie par le réseau (gris) ou par la batterie (orange). Au-dessus de la courbe, le réseau recharge la batterie (bleu).</p>
+            <div class="chart" data-battery-cover></div>
+            <div class="battery-grid">
+              <div><h3>Profil moyen par créneau</h3><div class="chart" data-battery-profile></div></div>
+              <div><h3>Sur la durée de garantie</h3><div class="chart" data-battery-life></div></div>
+            </div>
+            <div class="market-head">
+              <h3>Économie selon la capacité</h3>
+              <button type="button" class="ghost small" data-battery-sweep>Calculer</button>
+            </div>
+            <p class="market-note" data-sweep-note>Rejoue la simulation pour 2 à 15 kWh (puissance proportionnelle à celle choisie). Compter quelques secondes pour une année de données.</p>
+            <div class="chart" data-battery-sweep-chart></div>
+          </div>
         </details>
       </div>
     </section>

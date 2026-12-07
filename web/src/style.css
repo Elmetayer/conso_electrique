@@ -159,3 +159,28 @@ label.inline input[type=number] { width: 6.5rem; flex: 0 0 6.5rem; }
 .heatmap-composite .hm-legend { grid-column: 1 / -1; margin-bottom: 0.25rem; }
 .heatmap-composite svg { overflow: visible; }
 .heatmap-composite > div:last-child { position: relative; z-index: 1; } /* infobulles des jours au-dessus de la carte */
+
+/* ---------- Simulateur de batterie ---------- */
+.battery-form { display: flex; flex-direction: column; gap: 0.9rem; margin: 0.5rem 0 1rem; }
+.battery-form fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 0.75rem 0.9rem 0.9rem; margin: 0; }
+.battery-form legend { font-weight: 600; font-size: 0.9rem; padding: 0 0.3rem; }
+.bgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; align-items: start; }
+.bgrid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 760px) { .bgrid, .bgrid.four { grid-template-columns: 1fr 1fr; } }
+.bgrid small, .coverage small { display: block; font-weight: 400; color: var(--muted); font-size: 0.78rem; margin-top: 0.2rem; }
+.bgrid label.check { flex-direction: row; align-items: center; gap: 0.5rem; padding-top: 1.5rem; }
+.bgrid label.check input { width: auto; }
+.coverage span { font-weight: 500; font-size: 0.9rem; }
+.months { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; margin-top: 0.35rem; }
+.months div { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.66rem; color: var(--muted); }
+.months div i { width: 100%; height: 0.8rem; border-radius: 3px; background: #eeece8; display: block; }
+.months div.on i { background: #fdba74; }
+.months div.part i { background: #fed7aa; }
+.note-box { background: #fff7ed; border: 1px solid #fed7aa; color: #7c2d12; border-radius: 8px; padding: 0.6rem 0.75rem; font-size: 0.85rem; line-height: 1.5; margin: 0.6rem 0 0; }
+.note-box.ok { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
+.note-box.strategy { background: var(--bg, #f7f6f3); border-color: var(--line); color: inherit; margin: 0; }
+.note-box.strategy p { margin: 0 0 0.5rem; }
+.advanced > summary { cursor: pointer; color: var(--muted); font-size: 0.92rem; margin-bottom: 0.6rem; }
+.battery-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem; margin-top: 0.75rem; align-items: start; }
+@media (max-width: 760px) { .battery-grid { grid-template-columns: 1fr; } }
+.battery .actions { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; }

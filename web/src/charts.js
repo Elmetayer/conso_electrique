@@ -393,6 +393,102 @@ export function tensionChart(points, { width = 720, threshold = 600, state } = {
   return div;
 }
 
+
+// ---------- Simulateur de batterie ----------
+const CHG = '#3b82f6'; const DIS = '#ea580c'; const GRID = '#a8a29e';
+const accentColor = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#c2410c';
+const stack3 = (plots) => { const div = document.createElement('div'); div.className = 'profile'; div.append(...plots); return div; };
+const xTime = (detail) => ({ type: 'utc', label: null, ticks: 'day', tickFormat: (d) => `${WD[d.getUTCDay()]} ${d.getUTCDate()}`, grid: true, domain: timelineDomain(detail) });
+const slotOf = (x, step) => `${fmtWall(new Date(x.t.getTime() - step * 60_000))} – ${hhmm(x.t.getUTCHours() * 60 + x.t.getUTCMinutes())}`;
+
+/** Semaine type : prix, charge de la batterie (kWh), charges (vers le haut) et décharges (vers le bas). */
+export function batteryWeekChart(detail, { width = 720, capacityKWh = 5 } = {}) {
+  const step = stepMinutesOf(detail);
+  const data = detail.map((x) => ({ ...x, x1: new Date(x.t.getTime() - step * 60_000), x2: x.t, mid: new Date(x.t.getTime() - step * 30_000) }));
+  const x = xTime(detail);
+  const common = { width: Math.min(width, 960), marginLeft: 56, marginRight: PAIR_MARGIN_RIGHT };
+  const tipCh = { Créneau: (d) => slotOf(d, step), Prix: (d) => (d.p == null ? '—' : `${fmtNum(d.p, 1)} €/MWh`), 'Charge de la batterie': (d) => `${fmtNum(d.socKWh, 2)} kWh`,
+    Charge: (d) => `${fmtNum(d.charge, 2)} kWh`, Décharge: (d) => `${fmtNum(d.discharge, 2)} kWh` };
+  const fmt0 = { format: { x: false, y: false } };
+  const price = Plot.plot({ ...common, height: 140, marginBottom: 6, x: { ...x, axis: null }, y: { label: '€/MWh', grid: true },
+    marks: [Plot.ruleY([0], { strokeOpacity: 0.4 }), Plot.lineY(data, { x: 'mid', y: 'p', curve: 'step', strokeWidth: 1.2, defined: (d) => d.p != null }),
+      Plot.tip(data, Plot.pointerX({ x: 'mid', y: 'p', channels: tipCh, ...fmt0 }))] });
+  const soc = Plot.plot({ ...common, height: 120, marginBottom: 6, x: { ...x, axis: null }, y: { label: 'kWh stockés', grid: true, domain: [0, capacityKWh], tickFormat: (v) => fmtNum(v, 1) },
+    marks: [Plot.areaY(data, { x: 'x2', y: 'socKWh', curve: 'step-before', fill: CHG, fillOpacity: 0.2, stroke: CHG }),
+      Plot.tip(data, Plot.pointerX({ x: 'x2', y: 'socKWh', channels: tipCh, ...fmt0 }))] });
+  const flows = Plot.plot({ ...common, height: 150, x, y: { label: 'kWh (+ charge / − décharge)', grid: true, tickFormat: (v) => fmtNum(v, 1) },
+    marks: [Plot.rectY(data, { x1: 'x1', x2: 'x2', y1: 0, y2: 'charge', fill: CHG }), Plot.rectY(data, { x1: 'x1', x2: 'x2', y1: 0, y2: (d) => -d.discharge, fill: DIS }), Plot.ruleY([0]),
+      Plot.tip(data, Plot.pointerX({ x: 'mid', y: (d) => d.charge - d.discharge, channels: tipCh, ...fmt0 }))] });
+  return stack3([price, soc, flows]);
+}
+
+/**
+ * Couverture de la consommation : à chaque instant, part fournie par le réseau et par la batterie
+ * (sous la courbe de conso) ; au-dessus, la charge de la batterie depuis le réseau ; en dessous de 0,
+ * la réinjection éventuelle. `flows` = coverageFlows().
+ */
+export function coverageChart(flows, { width = 720 } = {}) {
+  const step = flows.length > 1 ? (flows[1].t - flows[0].t) / 60_000 : 30;
+  const series = [['gridToLoad', 'Réseau → ta conso', GRID], ['battToLoad', 'Batterie → ta conso', DIS], ['gridToBatt', 'Réseau → batterie', CHG]];
+  const long = flows.flatMap((f) => series.map(([k, label]) => ({ x1: new Date(f.t.getTime() - step * 60_000), x2: f.t, kw: f[k], label, f })));
+  const exp = flows.filter((f) => f.battToGrid > 1e-9).map((f) => ({ x1: new Date(f.t.getTime() - step * 60_000), x2: f.t, kw: -f.battToGrid, f }));
+  const tipCh = { Créneau: (d) => slotOf(d.f, step), 'Ta conso': (d) => `${fmtNum(d.f.load, 2)} kW`, 'dont réseau': (d) => `${fmtNum(d.f.gridToLoad, 2)} kW`,
+    'dont batterie': (d) => `${fmtNum(d.f.battToLoad, 2)} kW`, 'Charge de la batterie': (d) => `${fmtNum(d.f.gridToBatt, 2)} kW` };
+  const lineData = flows.map((f) => ({ t: new Date(f.t.getTime() - step * 30_000), load: f.load, f }));
+  return Plot.plot({
+    width: Math.min(width, 960), height: 240, marginLeft: 56, marginRight: PAIR_MARGIN_RIGHT,
+    x: xTime(flows), y: { label: 'kW', grid: true, tickFormat: (v) => fmtNum(v, 1) },
+    color: exp.length
+      ? { domain: [...series.map((s) => s[1]), 'Batterie → réseau'], range: [GRID, DIS, CHG, '#7c3aed'], legend: true }
+      : { domain: series.map((s) => s[1]), range: [GRID, DIS, CHG], legend: true },
+    marks: [
+      Plot.rectY(long, Plot.stackY({ x1: 'x1', x2: 'x2', y: 'kw', fill: 'label', order: series.map((s) => s[1]) })),
+      Plot.rectY(exp, { x1: 'x1', x2: 'x2', y1: 0, y2: 'kw', fill: '#7c3aed' }),
+      Plot.lineY(lineData, { x: 't', y: 'load', curve: 'step', stroke: 'currentColor', strokeWidth: 1 }),
+      Plot.ruleY([0]),
+      Plot.tip(lineData, Plot.pointerX({ x: 't', y: 'load', channels: { ...tipCh, Créneau: (d) => slotOf(d.f, step) }, format: { x: false, y: false } })),
+    ],
+  });
+}
+
+/** Charge (vers le haut) et décharge (vers le bas) moyennes par créneau, en kWh par jour. */
+export function batteryProfileChart(profile, { width = 480 } = {}) {
+  const step = profile[0]?.step ?? 30;
+  const slots = profile.map((p) => p.slot);
+  const ch = { Créneau: (d) => `${hhmm(d.slot * step)} – ${hhmm((d.slot + 1) * step)}`, Charge: (d) => `${fmtNum(d.charge, 2)} kWh/j`, Décharge: (d) => `${fmtNum(d.discharge, 2)} kWh/j`, Prix: (d) => (d.price == null ? '—' : `${fmtNum(d.price, 0)} €/MWh`) };
+  return Plot.plot({
+    width: Math.min(width, 480), height: 230, marginLeft: 48,
+    x: { type: 'band', domain: slots, label: null, tickFormat: slotLabel(step, 6), tickSize: 0, padding: 0.1 },
+    y: { label: 'kWh par jour (+ charge / − décharge)', grid: true, tickFormat: (v) => fmtNum(v, 2) },
+    marks: [Plot.barY(profile, { x: 'slot', y: 'charge', fill: CHG }), Plot.barY(profile, { x: 'slot', y: (d) => -d.discharge, fill: DIS }), Plot.ruleY([0]),
+      Plot.tip(profile, Plot.pointerX({ x: 'slot', y: (d) => d.charge - d.discharge, channels: ch, format: { x: false, y: false } }))],
+  });
+}
+
+/** Économie cumulée sur la durée de garantie (barres), prix de la batterie en pointillés. */
+export function lifetimeChart(byYear, { width = 480, price = null } = {}) {
+  const ch = { Année: (d) => `${d.year}`, 'Économie de l’année': (d) => `${fmtNum(d.savings, 0)} €`, Cumul: (d) => `${fmtNum(d.cumul, 0)} €`,
+    Batterie: (d) => `${fmtNum(d.capacityKWh, 2)} kWh · rendement ${fmtNum(d.roundTrip * 100, 1)} %` };
+  return Plot.plot({
+    width: Math.min(width, 480), height: 230, marginLeft: 56,
+    x: { type: 'band', label: 'Année', padding: 0.2 }, y: { label: '€ cumulés', grid: true, domain: [0, Math.max(price ?? 0, byYear.at(-1)?.cumul ?? 0) * 1.08] },
+    marks: [Plot.barY(byYear, { x: 'year', y: 'cumul', fill: accentColor(), fillOpacity: 0.75, channels: ch, tip: { format: { x: false, y: false } } }),
+      ...(price > 0 ? [Plot.ruleY([price], { stroke: 'currentColor', strokeDasharray: '4 3' }), Plot.text([price], { y: (d) => d, x: byYear[0]?.year, text: () => `prix de la batterie : ${fmtNum(price, 0)} €`, dy: -7, textAnchor: 'start', frameAnchor: 'left' })] : []),
+      Plot.ruleY([0])],
+  });
+}
+
+/** Économie la 1re année selon la capacité. */
+export function sweepChart(sweep, { width = 480, current = null } = {}) {
+  return Plot.plot({
+    width: Math.min(width, 480), height: 230, marginLeft: 56,
+    x: { label: 'Capacité utile (kWh)', grid: true }, y: { label: '€ par an (1re année)', grid: true },
+    marks: [Plot.lineY(sweep, { x: 'capacityKWh', y: 'perYear', stroke: accentColor(), strokeWidth: 2 }),
+      Plot.dot(sweep, { x: 'capacityKWh', y: 'perYear', fill: accentColor(), r: 3.5, channels: { Capacité: (d) => `${fmtNum(d.capacityKWh, 1)} kWh / ${fmtNum(d.powerKW, 1)} kW`, Économie: (d) => `${fmtNum(d.perYear, 0)} €/an`, Cycles: (d) => `${fmtNum(d.cyclesPerDay, 2)} par jour` }, tip: { format: { x: false, y: false } } }),
+      ...(current ? [Plot.ruleX([current], { strokeDasharray: '3 3', strokeOpacity: 0.6 })] : []), Plot.ruleY([0])],
+  });
+}
+
 /** Message affiché à la place d'un graphique. */
 export function placeholder(message) {
   const div = document.createElement('div');

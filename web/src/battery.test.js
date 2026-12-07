@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseTimestamp } from './data.js';
-import { agedParams, cyclesCapPerDay, mainWindows, paybackYears, periodCoverage, planningEpochs, pointsBetween, simulateBattery, simulateLifetime } from './battery.js';
+import { agedParams, coverageFlows, cyclesCapPerDay, explainStrategy, mainWindows, paybackYears, periodCoverage, planningEpochs, pointsBetween, simulateBattery, simulateLifetime } from './battery.js';
 
 const T = (s) => parseTimestamp(s);
 // Une journée au pas de 30 min : 1 kW de conso constante ; prix 0 €/MWh de 0 h à 6 h, 200 €/MWh de 18 h à 22 h, 100 sinon
@@ -192,5 +192,22 @@ describe('période simulée', () => {
     expect(c.months[10].days).toBe(2);
     expect(c.fullYear).toBe(false);
     expect(pointsBetween(pts, '2026-11-20', '2026-11-20')).toHaveLength(48);
+  });
+});
+
+describe('explication et couverture', () => {
+  it('phrases de stratégie et flux de couverture cohérents', () => {
+    const r = simulateBattery([...day('2026-11-19'), ...day('2026-11-20')], { ...ideal, capacityKWh: 2 });
+    const txt = explainStrategy(r).join(' ');
+    expect(txt).toMatch(/se charge surtout [0-5] h( [0-5]0)? – /); // n'importe quel créneau de la nuit (prix nul)
+    expect(txt).toMatch(/restitue son énergie 18 h – /);
+    const f = coverageFlows(r.detail);
+    for (const x of f) expect(x.gridToLoad + x.battToLoad).toBeCloseTo(x.load, 9);
+    const evening = f.find((x) => x.battToLoad > 0);
+    expect(evening.load).toBeCloseTo(1, 9); // 1 kW de conso, en partie couverte par la batterie
+  });
+  it('batterie au repos : explication dédiée', () => {
+    const r = simulateBattery(day('2026-11-19', { cheap: 100, dear: 100 }), ideal);
+    expect(explainStrategy(r)[0]).toMatch(/reste au repos/);
   });
 });
