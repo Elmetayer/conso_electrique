@@ -157,3 +157,5 @@ label.inline input[type=number] { width: 6.5rem; flex: 0 0 6.5rem; }
 /* ---------- Heatmap « long » avec histogrammes en marge ---------- */
 .heatmap-composite { display: grid; align-items: start; column-gap: 0; row-gap: 0; }
 .heatmap-composite .hm-legend { grid-column: 1 / -1; margin-bottom: 0.25rem; }
+.heatmap-composite svg { overflow: visible; }
+.heatmap-composite > div:last-child { position: relative; z-index: 1; } /* infobulles des jours au-dessus de la carte */
