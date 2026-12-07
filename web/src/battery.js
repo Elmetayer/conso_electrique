@@ -186,8 +186,11 @@ export function slotProfile(detail, stepMin) {
   return acc.map((a, slot) => ({ slot, step: stepMin, charge: a.charge / nd, discharge: a.discharge / nd, price: a.np ? a.price / a.np : null }));
 }
 
-/** Plages horaires (début, fin en minutes) où la batterie charge ou décharge le plus. */
-export function mainWindows(profile, key, share = 0.8) {
+/**
+ * Plages horaires (début, fin en minutes) qui concentrent `share` de la charge ou de la décharge ;
+ * deux plages séparées de `gap` minutes au plus sont fusionnées, pour une explication lisible.
+ */
+export function mainWindows(profile, key, share = 0.8, gap = 60) {
   const total = profile.reduce((a, x) => a + x[key], 0);
   if (total <= 0) return [];
   const ranked = [...profile].sort((a, b) => b[key] - a[key]);
@@ -198,7 +201,7 @@ export function mainWindows(profile, key, share = 0.8) {
   for (const x of profile) {
     if (!keep.has(x.slot)) continue;
     const last = windows.at(-1);
-    if (last && last.end === x.slot * step) last.end += step; else windows.push({ start: x.slot * step, end: (x.slot + 1) * step });
+    if (last && x.slot * step - last.end <= gap) last.end = (x.slot + 1) * step; else windows.push({ start: x.slot * step, end: (x.slot + 1) * step });
   }
   return windows;
 }
