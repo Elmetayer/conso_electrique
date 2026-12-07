@@ -21,11 +21,15 @@ import { stepMinutes } from './data.js';
 export const DEFAULT_BATTERY = {
   capacityKWh: 5, // capacité utile
   powerKW: 2.5, // puissance max de charge et de décharge (côté réseau)
-  roundTrip: 0.9, // rendement aller-retour
+  roundTrip: 0.92, // rendement : part de l'énergie chargée qui est restituée
   socMin: 0.1, // plage de charge utilisable
   socMax: 1,
   socInit: null, // charge au départ (fraction de la capacité) ; null = minimum de la plage (vide)
-  wearEurPerKWh: 0.05, // coût d'usure par kWh restitué
+  wearEurPerKWh: 0, // coût par kWh restitué (facultatif ; l'usure passe par la garantie ci-dessous)
+  warrantyYears: 10, // durée garantie par le constructeur
+  capacityRetention: 0.9, // capacité garantie en fin de garantie (part de la capacité initiale)
+  efficiencyRetention: 0.9, // rendement garanti en fin de garantie (part du rendement initial)
+  batteryPrice: null, // prix de la batterie installée (€), pour le temps de retour
   gridFeeEurPerKWh: 0, // réseau + taxes par kWh soutiré (s'ajoute au prix spot)
   maxImportKW: 0, // soutirage max (puissance souscrite), 0 = sans limite
   allowExport: false, // réinjection au réseau, rémunérée au prix spot
@@ -217,4 +221,42 @@ export function mainWindows(profile, key, share = 0.8, gap = 60) {
     if (last && x.slot * step - last.end <= gap) last.end = (x.slot + 1) * step; else windows.push({ start: x.slot * step, end: (x.slot + 1) * step });
   }
   return windows;
+}
+
+/** Paramètres d'une batterie d'âge `age` (années) : capacité et rendement baissent linéairement jusqu'aux valeurs garanties. */
+export function agedParams(params, age) {
+  const P = { ...DEFAULT_BATTERY, ...params };
+  const f = P.warrantyYears > 0 ? Math.min(age, P.warrantyYears) / P.warrantyYears : 0;
+  return { ...P, capacityKWh: P.capacityKWh * (1 - (1 - P.capacityRetention) * f), roundTrip: P.roundTrip * (1 - (1 - P.efficiencyRetention) * f) };
+}
+
+/**
+ * Économie sur la durée garantie : la période chargée est rejouée pour chaque année, avec la batterie
+ * à mi-année (0,5 an, 1,5 an…), ramenée à 12 mois puis cumulée. Hypothèse : chaque année ressemble à
+ * la période chargée (conso et prix) ; idéalement, charger un an complet.
+ */
+export function simulateLifetime(points, params = {}) {
+  const P = { ...DEFAULT_BATTERY, ...params };
+  const years = Math.max(1, Math.round(P.warrantyYears));
+  const first = simulateBattery(points, agedParams(P, 0.5));
+  const byYear = [];
+  let cumul = 0;
+  for (let y = 0; y < years; y++) {
+    const r = y === 0 ? first : simulateBattery(points, agedParams(P, y + 0.5));
+    const age = y + 0.5;
+    cumul += r.summary.savingsPerYear;
+    byYear.push({ year: y + 1, capacityKWh: agedParams(P, age).capacityKWh, roundTrip: agedParams(P, age).roundTrip, savings: r.summary.savingsPerYear, cumul });
+  }
+  return { first, byYear, total: cumul, payback: paybackYears(byYear, P.batteryPrice) };
+}
+
+/** Années (décimales) pour que le cumul des économies atteigne le prix ; null si non atteint sur la garantie. */
+export function paybackYears(byYear, price) {
+  if (!(price > 0)) return null;
+  let prev = 0;
+  for (const y of byYear) {
+    if (y.cumul >= price) return y.year - 1 + (price - prev) / (y.cumul - prev);
+    prev = y.cumul;
+  }
+  return null;
 }

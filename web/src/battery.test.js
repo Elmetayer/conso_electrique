@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseTimestamp } from './data.js';
-import { mainWindows, planningEpochs, simulateBattery } from './battery.js';
+import { agedParams, mainWindows, paybackYears, planningEpochs, simulateBattery, simulateLifetime } from './battery.js';
 
 const T = (s) => parseTimestamp(s);
 // Une journée au pas de 30 min : 1 kW de conso constante ; prix 0 €/MWh de 0 h à 6 h, 200 €/MWh de 18 h à 22 h, 100 sinon
@@ -14,7 +14,7 @@ function day(date = '2026-11-19', { load = 1000, cheap = 0, dear = 200, mid = 10
   }
   return pts;
 }
-const ideal = { capacityKWh: 1, powerKW: 10, roundTrip: 1, socMin: 0, socMax: 1, wearEurPerKWh: 0, gridFeeEurPerKWh: 0 };
+const ideal = { capacityKWh: 1, powerKW: 10, roundTrip: 1, socMin: 0, socMax: 1, wearEurPerKWh: 0, gridFeeEurPerKWh: 0, capacityRetention: 1, efficiencyRetention: 1 };
 
 describe('simulateBattery : cas calculables à la main', () => {
   it('batterie idéale de 1 kWh : 1 kWh acheté à 0 €, restitué à la place de 200 €/MWh → 0,20 €', () => {
@@ -126,5 +126,34 @@ describe('explication', () => {
     const d = mainWindows(r.profile, 'discharge');
     expect(c.every((w) => w.end <= 6 * 60)).toBe(true);
     expect(d.every((w) => w.start >= 18 * 60 && w.end <= 22 * 60)).toBe(true);
+  });
+});
+
+describe('garantie et durée de vie', () => {
+  it('dégradation linéaire de la capacité et du rendement jusqu’aux valeurs garanties', () => {
+    const p = { capacityKWh: 5, roundTrip: 0.92, warrantyYears: 10, capacityRetention: 0.9, efficiencyRetention: 0.9 };
+    expect(agedParams(p, 0).capacityKWh).toBeCloseTo(5);
+    expect(agedParams(p, 5).capacityKWh).toBeCloseTo(4.75);
+    expect(agedParams(p, 10).roundTrip).toBeCloseTo(0.828);
+    expect(agedParams(p, 15).capacityKWh).toBeCloseTo(4.5); // bornée à la fin de garantie
+  });
+
+  it('sans dégradation, le cumul vaut N fois l’économie annuelle', () => {
+    const r = simulateLifetime(day(), { ...ideal, warrantyYears: 3, capacityRetention: 1, efficiencyRetention: 1 });
+    expect(r.byYear).toHaveLength(3);
+    expect(r.total).toBeCloseTo(3 * 0.2 * 365, 6);
+  });
+
+  it('avec dégradation, chaque année rapporte un peu moins', () => {
+    const r = simulateLifetime(day(), { ...ideal, capacityKWh: 2, stepKWh: 0.05, warrantyYears: 10, capacityRetention: 0.5, efficiencyRetention: 1 });
+    for (let i = 1; i < r.byYear.length; i++) expect(r.byYear[i].savings).toBeLessThanOrEqual(r.byYear[i - 1].savings + 1e-9);
+    expect(r.byYear.at(-1).savings).toBeLessThan(r.byYear[0].savings);
+  });
+
+  it('temps de retour interpolé, ou null si non atteint', () => {
+    const years = [{ year: 1, cumul: 100 }, { year: 2, cumul: 190 }, { year: 3, cumul: 270 }];
+    expect(paybackYears(years, 145)).toBeCloseTo(1.5);
+    expect(paybackYears(years, 500)).toBeNull();
+    expect(paybackYears(years, null)).toBeNull();
   });
 });
