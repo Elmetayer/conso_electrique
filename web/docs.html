@@ -96,6 +96,15 @@
         <li><strong>Cases au plafond</strong> : risque de dépassement de la puissance souscrite (disjonction).</li>
       </ul>
       <p>Survolez ou touchez une case pour afficher le jour, le créneau (par exemple 13:00 – 13:30) et la valeur exacte. Le pas de 30 minutes permet de distinguer des usages courts, comme un four ou un lave-linge, qu'une moyenne horaire lisse.</p>
+      <h3>Histogrammes en marge (vue « long »)</h3>
+      <p>Dans la vue « long » (une ligne par jour), deux histogrammes alignés case à case encadrent la carte :</p>
+      <table>
+        <tr><th>Grandeur affichée</th><th>En haut : par créneau</th><th>À droite : par jour</th></tr>
+        <tr><td>Puissance</td><td>Puissance moyenne du créneau sur les jours affichés (kW)</td><td>Énergie consommée dans la journée (kWh)</td></tr>
+        <tr><td>Prix de gros</td><td>Prix day-ahead moyen du créneau (€/MWh)</td><td>Prix moyen de la journée (€/MWh)</td></tr>
+        <tr><td>Coût au prix de gros</td><td>Coût moyen du créneau, par jour (c€)</td><td>Coût total de la journée (€)</td></tr>
+      </table>
+      <p>Ils suivent le pas de temps choisi (1 heure ou 30 minutes, le plus fin : Linky ne mesure pas au quart d'heure). Pour la puissance, ils sont calculés sur la moyenne des mesures, même si la carte affiche le maximum. Les valeurs négatives (prix négatifs) sont en bleu. Les exports PNG et SVG reprennent la carte, sa légende et les deux histogrammes. La vue « par mois » n'en a pas.</p>
 
       <h2 id="marche">6. Valoriser sa consommation au prix de gros</h2>
       <p>Le menu <strong>Grandeur affichée</strong> (dans les deux onglets) colore la heatmap selon :</p>

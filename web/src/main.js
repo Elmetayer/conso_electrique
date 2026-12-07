@@ -1,5 +1,5 @@
 import './style.css';
-import { aggregate, apiRange, isoDay, mergePoints, parseEnedisCsv, splitRange, stepMinutes, summarize, toCsv } from './data.js';
+import { aggregate, apiRange, isoDay, marginals, mergePoints, parseEnedisCsv, splitRange, stepMinutes, summarize, toCsv } from './data.js';
 import { fetchLoadCurve } from './api.js';
 import { ECO_COLORS, ECO_LABELS, capturedChart, dailyCostChart, exportCsv, exportPng, exportSvg, longHeatmap, monthHeatmap, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
 import { demoPoints } from './demo.js';
@@ -381,7 +381,11 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
         return;
       }
       const rows = aggregate(power ? state.points : state.priced, { agg, cap, step, metric });
-      state.chart = view === 'month' ? monthHeatmap(rows, { cap, width }) : longHeatmap(rows, { cap, width });
+      // Vue « long » : histogrammes en marge (moyenne par créneau, total ou moyenne par jour), calculés
+      // sur la moyenne des mesures même si l'agrégation affichée est le maximum
+      const marginRows = power && agg !== 'mean' ? aggregate(state.points, { agg: 'mean', step, metric }) : rows;
+      state.chart = view === 'month' ? monthHeatmap(rows, { cap, width })
+        : longHeatmap(rows, { cap, width, margins: marginals(marginRows) });
       chartEl.replaceChildren(state.chart);
       exportsEl.hidden = false;
     },
