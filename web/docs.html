@@ -26,6 +26,7 @@
         <li><a href="#lecture">Lire les heatmaps</a></li>
         <li><a href="#marche">Prix de gros</a></li>
         <li><a href="#tension">Tension réseau</a></li>
+        <li><a href="#batterie">Simuler une batterie</a></li>
         <li><a href="#limites">Limites et bon usage</a></li>
         <li><a href="#confidentialite">Confidentialité</a></li>
         <li><a href="#relais">Le relais Python</a></li>
@@ -69,7 +70,7 @@
         <tr><td>Agrégation par case</td><td>Façon de regrouper les mesures qui tombent dans une même case. Au pas d'1 heure, une case contient deux mesures de 30 min : <em>Maximum</em> fait ressortir les pics, <em>Moyenne</em> reflète l'énergie consommée. Au pas de 30 minutes, une case ne contient qu'une mesure Linky : le choix est alors grisé, faute de mesures à regrouper (sauf si un fichier importé a un pas plus fin, de 10 ou 15 min).</td></tr>
         <tr><td>Nombre de jours / Jusqu'au</td><td>Période demandée : les N jours qui précèdent la date choisie (exclue). Les données de la veille sont disponibles chaque matin.</td></tr>
         <tr><td>Mémoriser</td><td>Enregistre le PRM et le token dans le stockage local de ce navigateur uniquement.</td></tr>
-        <tr><td>Paramètres avancés</td><td>URL du relais (voir <a href="#relais">§ 10</a>). Pré-remplie avec le relais officiel : n'y touchez que si vous utilisez votre propre relais.</td></tr>
+        <tr><td>Paramètres avancés</td><td>URL du relais (voir <a href="#relais">§ 11</a>). Pré-remplie avec le relais officiel : n'y touchez que si vous utilisez votre propre relais.</td></tr>
       </table>
       <p>Le résultat affiche trois indicateurs (période, énergie consommée, pic de puissance) et la heatmap. Les boutons <strong>PNG</strong>, <strong>SVG</strong> et <strong>Données CSV</strong> permettent d'exporter le graphique ou les mesures brutes, au même format que l'espace client Enedis : le fichier est donc réimportable dans l'onglet « Import ».</p>
 
@@ -130,10 +131,10 @@
         <li><strong>Comparer à mon offre</strong> : saisis le prix du kWh de ta facture (€/kWh TTC). L'application affiche le coût de la même énergie avec ton offre, l'écart et la part du prix de gros dans ce coût. L'écart correspond à l'acheminement (TURPE), aux taxes, aux coûts et à la marge du fournisseur : ce n'est pas une économie possible. Le prix saisi est gardé sur l'appareil (stockage local).</li>
       </ul>
       <h3>Blocs repliables</h3>
-      <p>Sous les indicateurs, la carte de chaleur (avec ses exports), les blocs « Prix de gros » et le bloc « Tension réseau » sont repliables : cliquez sur leur titre. Le bouton <strong>Tout replier</strong> (ou <strong>Tout déplier</strong>) agit sur tous les blocs à la fois. L'état de chaque bloc est gardé sur l'appareil et vaut pour les deux onglets.</p>
+      <p>Sous les indicateurs, la carte de chaleur (avec ses exports), les blocs « Prix de gros », « Tension réseau » et « Simuler une batterie » sont repliables : cliquez sur leur titre. Le bouton <strong>Tout replier</strong> (ou <strong>Tout déplier</strong>) agit sur tous les blocs à la fois. L'état de chaque bloc est gardé sur l'appareil et vaut pour les deux onglets.</p>
       <h3>Source et calcul</h3>
       <ul>
-        <li>Les prix viennent de la <a href="https://transparency.entsoe.eu" rel="noopener">plateforme de transparence ENTSO-E</a> (zone France), via le relais (voir <a href="#relais">§ 10</a>). Ils sont au pas de 15 minutes depuis octobre 2025, horaires avant. La consommation nationale vient de la même plateforme (« Actual Total Load », consommation réalisée).</li>
+        <li>Les prix viennent de la <a href="https://transparency.entsoe.eu" rel="noopener">plateforme de transparence ENTSO-E</a> (zone France), via le relais (voir <a href="#relais">§ 11</a>). Ils sont au pas de 15 minutes depuis octobre 2025, horaires avant. La consommation nationale vient de la même plateforme (« Actual Total Load », consommation réalisée).</li>
         <li>Une mesure Linky de 30 minutes reçoit la moyenne des deux quarts d'heure qu'elle couvre. Une mesure sans prix (jour pas encore publié, trou de données) est ignorée dans les calculs ; l'application indique alors la part des mesures valorisées.</li>
         <li>Les données d'exemple utilisent des prix fictifs.</li>
       </ul>
@@ -156,20 +157,42 @@
       <h3>D'où viennent les données</h3>
       <ul>
         <li><strong>Ecowatt n'a pas d'historique public</strong> : RTE ne publie que le signal du jour et des jours suivants. Une tâche GitHub Actions (<code>.github/workflows/ecowatt.yml</code>) l'archive deux fois par jour dans des fichiers mensuels <code>ecowatt/AAAA-MM.json</code> de la branche <code>donnees</code> du dépôt. L'application les lit directement sur <code>raw.githubusercontent.com</code>, sans redéploiement. Les jours antérieurs à la mise en service de l'archive apparaissent en gris (« non archivé ») et ne comptent pas dans les indicateurs Ecowatt.</li>
-        <li><strong>Le déséquilibre</strong> vient de l'API « Balancing Energy » de RTE (ressource <code>imbalance_data</code>), lue à la demande par le relais avec un cache par mois (voir <a href="#relais">§ 10</a>).</li>
+        <li><strong>Le déséquilibre</strong> vient de l'API « Balancing Energy » de RTE (ressource <code>imbalance_data</code>), lue à la demande par le relais avec un cache par mois (voir <a href="#relais">§ 11</a>).</li>
         <li>Les données d'exemple utilisent des signaux fictifs.</li>
       </ul>
       <p class="callout">Mise en service : créer un compte sur le portail RTE data, s'abonner aux API <em>Ecowatt</em> (v5) et <em>Balancing Energy</em>, et créer une application pour chacune afin d'obtenir un identifiant et un secret. Ecowatt : secrets GitHub <code>RTE_ECOWATT_ID</code> et <code>RTE_ECOWATT_SECRET</code>, puis lancer une première fois la tâche « Archive Ecowatt » à la main (onglet Actions). Déséquilibre : variables Railway <code>RTE_BALANCING_ID</code> et <code>RTE_BALANCING_SECRET</code>.</p>
 
-      <h2 id="limites">8. Limites et bon usage</h2>
+      <h2 id="batterie">8. Simuler une batterie</h2>
+      <p>Le bloc repliable <strong>Simuler une batterie</strong> estime ce qu'aurait rapporté une batterie domestique pilotée sur le prix spot, avec un contrat dont le prix suit le marché day-ahead. Il faut que les prix de gros soient chargés (bloc « Prix de gros »).</p>
+      <h3>Paramètres</h3>
+      <table>
+        <tr><th>Paramètre</th><th>Rôle</th></tr>
+        <tr><td>Période simulée</td><td>Dates de début et de fin, dans les données chargées. L'indicateur de couverture montre les mois couverts. Une « année » simulée, ce sont 12 mois réels de consommation et de prix : chargez-les via l'onglet Import (fichier Enedis). Avec une période plus courte, l'économie annuelle et la durée de vie sont extrapolées en supposant que toute l'année lui ressemble.</td></tr>
+        <tr><td>Capacité utile, puissance max</td><td>Énergie stockable (kWh) et puissance de charge et de décharge (kW).</td></tr>
+        <tr><td>Rendement</td><td>Part de l'énergie chargée qui est restituée (92 % par défaut).</td></tr>
+        <tr><td>Garantie du constructeur</td><td>Durée, cycles garantis, capacité et rendement garantis en fin de garantie (en % des valeurs initiales). Capacité et rendement baissent linéairement jusqu'à ces valeurs.</td></tr>
+        <tr><td>Paramètres de la stratégie</td><td>Plage de charge utilisable, charge au départ, réseau et taxes par kWh soutiré, prix de la batterie (temps de retour), réinjection au réseau au prix spot (désactivée par défaut). La puissance souscrite (« plafond ») limite le soutirage.</td></tr>
+      </table>
+      <h3>L'algorithme</h3>
+      <ul>
+        <li><strong>Optimisation exacte par programmation dynamique</strong> : la charge de la batterie est découpée en paliers de 0,1 kWh ; pour chaque demi-heure, l'application choisit charger, attendre ou décharger, de façon à minimiser le coût total, en tenant compte du rendement, de la puissance, du soutirage maximal et de la réinjection.</li>
+        <li><strong>Mode réaliste</strong> : les prix du lendemain sont publiés vers 13 h. Chaque jour à 13 h, le plan est recalculé jusqu'à la fin des prix connus, et appliqué jusqu'au 13 h suivant. Aucune connaissance de prix non publiés.</li>
+        <li><strong>Cycles garantis</strong> : un coût fictif par kWh restitué est ajusté automatiquement pour ne pas dépasser, en moyenne, le nombre de cycles par jour permis par la garantie. Il ne compte pas dans le bilan ; il donne l'écart de prix minimal pour lancer un cycle, affiché dans l'explication.</li>
+        <li><strong>Durée de vie</strong> : la période est rejouée pour chaque année de garantie avec la batterie vieillie, ramenée à 12 mois puis cumulée.</li>
+        <li><strong>Bilan équitable</strong> : l'énergie présente au départ n'est pas gratuite, la variation du stock entre début et fin est valorisée au prix spot moyen de la période.</li>
+      </ul>
+      <h3>Résultats</h3>
+      <p>Économie la première année et sur la durée de garantie, temps de retour, cycles, bilan détaillé, stratégie expliquée en clair, puis : une semaine type (prix, charge de la batterie, charges et décharges), la couverture de la consommation à chaque instant (part fournie par le réseau et par la batterie, recharge au-dessus), le profil moyen par créneau, l'économie cumulée année par année et, à la demande (bouton <em>Calculer</em>), l'économie selon la capacité. Le calcul tourne en arrière-plan : quelques secondes pour une année de données.</p>
+
+      <h2 id="limites">9. Limites et bon usage</h2>
       <ul>
         <li>Les quotas Enedis (5 requêtes/s, 10 000 requêtes/h) sont partagés par <em>tous</em> les utilisateurs de Conso API. Les abus entraînent un blocage d'IP automatique, potentiellement définitif.</li>
-        <li>Enedis ne met à jour les données qu'<strong>une fois par jour</strong> : une requête quotidienne suffit. OptiWatt évite les appels inutiles à deux niveaux : un cache dans votre navigateur et un cache sur le relais (voir <a href="#relais">§ 10</a>).</li>
+        <li>Enedis ne met à jour les données qu'<strong>une fois par jour</strong> : une requête quotidienne suffit. OptiWatt évite les appels inutiles à deux niveaux : un cache dans votre navigateur et un cache sur le relais (voir <a href="#relais">§ 11</a>).</li>
         <li>La courbe de charge est limitée à <strong>7 jours par requête</strong>. Au-delà (jusqu'à 30 jours), l'application enchaîne les requêtes une par une, par tranches de 7 jours en partant de la fin : 30 jours = 5 appels. Chaque tranche est gardée en cache pendant la session. Pour un historique plus long, utilisez l'import CSV ou l'outil Python.</li>
         <li>Le plafond « kVA × 1000 » est une approximation : la puissance souscrite est apparente (VA), alors que la courbe de charge mesure une puissance active (W).</li>
       </ul>
 
-      <h2 id="confidentialite">9. Confidentialité</h2>
+      <h2 id="confidentialite">10. Confidentialité</h2>
       <ul>
         <li>Les graphiques sont calculés dans votre navigateur. Les fichiers CSV importés ne quittent pas votre appareil.</li>
         <li>Lors d'un appel à l'API, le PRM et le token transitent par le relais jusqu'à conso.boris.sh. Le relais :
@@ -182,7 +205,7 @@
         <li>Si vous cochez « Mémoriser », le token est conservé en clair dans le stockage local de votre navigateur. Ne l'activez pas sur un appareil partagé.</li>
       </ul>
 
-      <h2 id="relais">10. Le relais Python</h2>
+      <h2 id="relais">11. Le relais Python</h2>
       <h3>Pourquoi un relais ?</h3>
       <p>Un navigateur n'autorise une page à lire la réponse d'un autre domaine que si ce domaine l'accepte explicitement (en-têtes CORS). conso.boris.sh n'envoie pas ces en-têtes, et une page hébergée sur <code>github.io</code> ne peut donc pas l'appeler directement. Le relais fait l'appel à sa place, côté serveur, et renvoie la réponse avec les bons en-têtes.</p>
       <p class="callout">Un premier relais hébergé sur Cloudflare Workers a été abandonné en novembre 2026 : conso.boris.sh bloque les adresses IP partagées de Cloudflare (page « Attention Required »). Le relais actuel tourne sur Railway, dont l'IP sortante est acceptée.</p>
@@ -248,7 +271,7 @@
       <h3>Limite connue</h3>
       <p>Le cache et la limite réduisent fortement le risque, mais toutes les requêtes partent toujours de la même IP. Si OptiWatt devenait très utilisé, le volume cumulé pourrait être jugé excessif par conso.boris.sh. La parade serait que chacun lance le relais sur sa propre machine (<code>python server/main.py</code>, puis <code>http://localhost:8787</code> comme URL du relais), pour que les appels partent de sa propre connexion.</p>
 
-      <h2 id="deploiement">11. Déployer sa propre instance</h2>
+      <h2 id="deploiement">12. Déployer sa propre instance</h2>
       <h3>Le site (GitHub Pages)</h3>
       <ol>
         <li>Forkez le dépôt GitHub.</li>
@@ -269,7 +292,7 @@
         <li>Relancez le workflow (<em>Actions → Run workflow</em>) : l'URL est intégrée au site à la construction, et le champ « URL du relais » sera pré-rempli pour tous les visiteurs.</li>
       </ol>
 
-      <h2 id="python">12. Outil Python (CLI)</h2>
+      <h2 id="python">13. Outil Python (CLI)</h2>
       <p>Le dossier <code>python/</code> fournit le paquet <code>optiwatt</code>. Exécuté hors navigateur, il n'est pas concerné par le CORS : il récupère la courbe de charge sur une période longue, en la découpant en tranches de 7 jours espacées dans le temps, et produit un CSV directement importable dans l'application.</p>
       <pre><code>cd python
 pip install -e .
@@ -277,7 +300,7 @@ export CONSO_TOKEN="xxx.yyy.zzz"
 optiwatt fetch --prm 12345678901234 --start 2026-10-01 --end 2026-11-01 -o octobre.csv
 optiwatt summary octobre.csv    # indicateurs dans le terminal</code></pre>
 
-      <h2 id="dev">13. Développement</h2>
+      <h2 id="dev">14. Développement</h2>
       <table>
         <tr><th>Dossier</th><th>Contenu</th></tr>
         <tr><td><code>web/</code></td><td>Application (HTML/CSS/JS, <a href="https://vite.dev">Vite</a>, <a href="https://observablehq.com/plot/">Observable Plot</a>). <code>src/data.js</code> contient le parsing et l'agrégation, testés avec Vitest.</td></tr>
@@ -291,16 +314,16 @@ npm run dev       # http://localhost:5173  (?demo pour charger l'exemple)
 npm test
 npm run build     # sortie dans web/dist</code></pre>
 
-      <h2 id="faq">14. FAQ / dépannage</h2>
+      <h2 id="faq">15. FAQ / dépannage</h2>
       <dl>
         <dt><strong>« Token invalide ou sans accès à ce PRM »</strong></dt>
         <dd>Le token a expiré ou correspond à un autre compteur : refaites le consentement sur conso.boris.sh.</dd>
         <dt><strong>« L'appel direct est bloqué (CORS) »</strong></dt>
         <dd>Le champ « URL du relais » est vide : renseignez-le dans les paramètres avancés.</dd>
         <dt><strong>« Limite de 30 requêtes par heure atteinte »</strong></dt>
-        <dd>Votre connexion a déclenché 30 appels réels dans l'heure (voir <a href="#relais">§ 10</a>). Patientez : chaque appel cesse de compter une heure après avoir été fait.</dd>
+        <dd>Votre connexion a déclenché 30 appels réels dans l'heure (voir <a href="#relais">§ 11</a>). Patientez : chaque appel cesse de compter une heure après avoir été fait.</dd>
         <dt><strong>« Requête bloquée par le pare-feu de conso.boris.sh »</strong></dt>
-        <dd>conso.boris.sh refuse l'IP du relais. Ce n'est pas un problème de token. Il est inutile d'insister : utilisez l'import CSV, ou lancez le relais sur votre machine (§ 10, « Limite connue »).</dd>
+        <dd>conso.boris.sh refuse l'IP du relais. Ce n'est pas un problème de token. Il est inutile d'insister : utilisez l'import CSV, ou lancez le relais sur votre machine (§ 11, « Limite connue »).</dd>
         <dt><strong>« Le relais est injoignable »</strong></dt>
         <dd>Vérifiez l'URL, ou ouvrez <code>…/healthz</code> : le service Railway est peut-être en cours de redéploiement.</dd>
         <dt><strong>« Aucune donnée sur cette période »</strong></dt>

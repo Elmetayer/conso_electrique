@@ -1,13 +1,15 @@
 import './style.css';
 import { aggregate, apiRange, isoDay, marginals, mergePoints, parseEnedisCsv, splitRange, stepMinutes, summarize, toCsv } from './data.js';
 import { fetchLoadCurve } from './api.js';
-import { ECO_COLORS, ECO_LABELS, capturedChart, dailyCostChart, exportCsv, exportPng, exportSvg, longHeatmap, monthHeatmap, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
+import { ECO_COLORS, ECO_LABELS, batteryProfileChart, batteryWeekChart, capturedChart, coverageChart, lifetimeChart, sweepChart, dailyCostChart, exportCsv, exportPng, exportSvg, longHeatmap, monthHeatmap, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
 import { demoPoints } from './demo.js';
+import { coverageFlows, explainStrategy, periodCoverage, pointsBetween } from './battery.js';
 import { DEFAULT_THRESHOLD, attachTension, demoTension, fetchEcowatt, fetchImbalance, monthsBetween, summarizeTension, tensionState, topTension } from './tension.js';
 import { attachPrices, capturedBy, capturedUnit, compareOffer, demoLoads, demoPrices, fetchDayAhead, parseEuro, pointsIn, priceRange, summarizeMarket, weekWindows } from './prices.js';
 
 const CAP_OPTIONS = [3, 6, 9, 12, 15, 18, 24, 30, 36];
 const STORE_KEY = 'optiwatt.settings';
+const BATTERY_KEY = 'optiwatt.batterie'; // derniers paramètres du simulateur de batterie
 const BLOCKS_KEY = 'optiwatt.blocs'; // blocs repliés ou dépliés (heatmap, prix…), gardés sur l'appareil
 const OFFER_KEY = 'optiwatt.offre';
 const THRESHOLD_KEY = 'optiwatt.seuil'; // seuil de déficit (MW) de la section Tension réseau // prix du kWh de l'offre, pour la comparaison au prix de gros
@@ -72,6 +74,24 @@ function renderKpis(el, s, m) {
   renderTiles(el, tiles);
 }
 
+// ---------- Calcul du simulateur de batterie en arrière-plan (Web Worker) ----------
+let batteryWorker = null; let jobSeq = 0; const jobs = new Map();
+function runInWorker(message, onProgress = () => {}) {
+  if (!batteryWorker) {
+    batteryWorker = new Worker(new URL('./battery.worker.js', import.meta.url), { type: 'module' });
+    batteryWorker.onmessage = ({ data }) => {
+      const job = jobs.get(data.id);
+      if (!job) return;
+      if ('progress' in data) { job.onProgress(data.progress); return; }
+      jobs.delete(data.id);
+      if (data.error) job.reject(new Error(data.error)); else job.resolve(data.result);
+    };
+  }
+  const id = ++jobSeq;
+  return new Promise((resolve, reject) => { jobs.set(id, { resolve, reject, onProgress }); batteryWorker.postMessage({ ...message, id }); });
+}
+const numIn = (el) => { const v = Number(String(el.value).replace(',', '.')); return Number.isFinite(v) ? v : null; };
+
 /** Tuiles d'indicateurs : [[libellé, valeur, précision], …]. */
 function renderTiles(el, tiles) {
   el.replaceChildren(...tiles.map(([label, value, sub]) => {
@@ -87,7 +107,7 @@ function renderTiles(el, tiles) {
 
 /** Un « panneau » = formulaire + zone de résultat d'un onglet. */
 function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
-  const state = { points: null, chart: null, priced: null, priceError: '', demo: false, loadId: 0, tension: null, tensionError: '', tensionLoadId: 0 };
+  const state = { points: null, chart: null, priced: null, priceError: '', demo: false, loadId: 0, tension: null, tensionError: '', tensionLoadId: 0, battery: null };
   const chartEl = panelEl.querySelector('[data-chart]');
   const kpisEl = panelEl.querySelector('[data-kpis]');
   const exportsEl = panelEl.querySelector('[data-exports]');
@@ -256,6 +276,154 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
     tensionTableEl.replaceChildren(table);
   }
 
+  // ---------- Simulateur de batterie ----------
+  const batteryEl = panelEl.querySelector('[data-battery]');
+  const bForm = panelEl.querySelector('[data-battery-form]');
+  const bStatus = panelEl.querySelector('[data-battery-status]');
+  const bResult = panelEl.querySelector('[data-battery-result]');
+  const bWeekEl = panelEl.querySelector('[data-bweek]');
+  const bWeekWrap = panelEl.querySelector('[data-bweek-wrap]');
+  const sweepBtn = panelEl.querySelector('[data-battery-sweep]');
+  const saved = store.get(BATTERY_KEY, {});
+  for (const [k, v] of Object.entries(saved)) {
+    const el = bForm.elements[k];
+    if (!el || k === 'from' || k === 'to') continue;
+    if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
+  }
+  bForm.addEventListener('input', (e) => { if (e.target.name === 'from' || e.target.name === 'to') renderCoverage(); });
+  bWeekEl.addEventListener('change', () => renderBatteryWeek(chartEl.clientWidth || 720));
+
+  function batteryParams() {
+    const f = bForm.elements;
+    const pct = (el, d) => (numIn(el) ?? d) / 100;
+    const { cap } = getOptions();
+    const price = numIn(f.batteryPrice);
+    const params = {
+      capacityKWh: numIn(f.capacityKWh) ?? 5, powerKW: numIn(f.powerKW) ?? 2.5, roundTrip: pct(f.roundTrip, 92),
+      warrantyYears: numIn(f.warrantyYears) ?? 10, warrantyCycles: numIn(f.warrantyCycles) ?? 0,
+      capacityRetention: pct(f.capacityRetention, 100), efficiencyRetention: pct(f.efficiencyRetention, 100),
+      socMin: pct(f.socMin, 10), socMax: pct(f.socMax, 100), socInit: pct(f.socInit, 10),
+      gridFeeEurPerKWh: numIn(f.gridFeeEurPerKWh) ?? 0, batteryPrice: price > 0 ? price : null,
+      allowExport: f.allowExport.checked, maxImportKW: cap > 0 ? cap / 1000 : 0,
+    };
+    store.set(BATTERY_KEY, Object.fromEntries([...bForm.elements].filter((el) => el.name).map((el) => [el.name, el.type === 'checkbox' ? el.checked : el.value])));
+    return params;
+  }
+  const selectedPoints = () => pointsBetween(state.priced ?? [], bForm.elements.from.value, bForm.elements.to.value).filter((x) => x.p != null);
+
+  function renderCoverage() {
+    const c = periodCoverage(selectedPoints());
+    const monthsEl = panelEl.querySelector('[data-months]');
+    const textEl = panelEl.querySelector('[data-coverage-text]');
+    const noteEl = panelEl.querySelector('[data-coverage-note]');
+    if (!c) { monthsEl.replaceChildren(); textEl.textContent = 'Aucune donnée valorisée sur cette période.'; noteEl.textContent = ''; return; }
+    monthsEl.replaceChildren(...c.months.map((m) => {
+      const d = document.createElement('div');
+      d.className = m.days >= 20 ? 'on' : m.days > 0 ? 'part' : '';
+      d.innerHTML = '<i></i>'; d.append(m.label);
+      d.title = `${m.label} : ${m.days} jour${m.days > 1 ? 's' : ''}`;
+      return d;
+    }));
+    const covered = c.months.filter((m) => m.days > 0).map((m) => m.label).join(', ');
+    textEl.textContent = `${c.days} jour${c.days > 1 ? 's' : ''}, soit ${fmt(c.share * 100)} % d'une année (${covered})`;
+    noteEl.className = c.fullYear ? 'note-box ok' : 'note-box';
+    noteEl.innerHTML = c.fullYear
+      ? '<strong>Une année complète</strong> : l\'économie annuelle repose sur 12 mois réels de consommation et de prix.'
+      : '<strong>Ce que veut dire « sur une année ».</strong> Une année simulée, c\'est la consommation et les prix réels de 12 mois consécutifs. Ici, la période est plus courte : l\'économie annuelle et la durée de vie sont <strong>extrapolées</strong> en supposant que toute l\'année ressemble à cette période, ce qui peut être très différent selon les saisons. Pour une vraie année, chargez 12 mois de consommation via l\'onglet <strong>Import</strong> (fichier Enedis) : les prix de la même période se chargent automatiquement. L\'onglet API est limité à 30 jours.';
+  }
+
+  function resetBattery() {
+    state.battery = null;
+    delete bForm.dataset.coverageFor; // couverture recalculée quand les prix arrivent
+    bResult.hidden = true;
+    bStatus.textContent = '';
+    bWeekEl.replaceChildren();
+    panelEl.querySelector('[data-battery-sweep-chart]').replaceChildren();
+    const pts = state.points ?? [];
+    if (!pts.length) return;
+    const first = isoDay(new Date(pts[0].t.getTime() - 60_000));
+    const last = isoDay(new Date(pts.at(-1).t.getTime() - 60_000));
+    for (const name of ['from', 'to']) { const el = bForm.elements[name]; el.min = first; el.max = last; }
+    bForm.elements.from.value = first; bForm.elements.to.value = last;
+  }
+
+  bForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const points = selectedPoints();
+    if (points.length < 48) { bStatus.textContent = 'Choisissez au moins un jour avec des prix de marché.'; return; }
+    const params = batteryParams();
+    const btn = bForm.querySelector('[data-battery-run]');
+    btn.disabled = true;
+    bStatus.textContent = 'Calcul en cours…';
+    try {
+      const life = await runInWorker({ kind: 'run', points: points.map(({ t, v, p }) => ({ t, v, p })), params },
+        (p) => { bStatus.textContent = `Calcul en cours… ${fmt(p * 100)} %`; });
+      state.battery = { life, params, points };
+      bStatus.textContent = `Simulation terminée sur ${life.first.summary.days} jours.`;
+      bWeekEl.replaceChildren();
+      panelEl.querySelector('[data-battery-sweep-chart]').replaceChildren();
+      renderBattery(chartEl.clientWidth || 720);
+    } catch (err) {
+      bStatus.textContent = `Erreur de calcul : ${err.message}`;
+    } finally { btn.disabled = false; }
+  });
+
+  sweepBtn.addEventListener('click', async () => {
+    if (!state.battery) return;
+    const { points, params } = state.battery;
+    const note = panelEl.querySelector('[data-sweep-note]');
+    sweepBtn.disabled = true;
+    try {
+      const sweep = await runInWorker({ kind: 'sweep', points, params, capacities: [2, 4, 6, 8, 10, 12, 15], powerRatio: params.powerKW / params.capacityKWh },
+        (p) => { note.textContent = `Calcul en cours… ${fmt(p * 100)} %`; });
+      note.textContent = `Économie la 1re année selon la capacité (puissance = ${fmt(params.powerKW / params.capacityKWh, 2)} × capacité). Pointillés : capacité simulée.`;
+      panelEl.querySelector('[data-battery-sweep-chart]').replaceChildren(sweepChart(sweep, { width: (chartEl.clientWidth || 720) / 2, current: params.capacityKWh }));
+    } catch (err) { note.textContent = `Erreur de calcul : ${err.message}`; } finally { sweepBtn.disabled = false; }
+  });
+
+  function renderBatteryWeek(width) {
+    const detail = state.battery?.life.first.detail;
+    if (!detail) return;
+    const windows = weekWindows(detail);
+    const long = windows.length > 1;
+    bWeekWrap.hidden = !long;
+    if (long && bWeekEl.options.length !== windows.length) bWeekEl.replaceChildren(...windows.map((w, i) => new Option(w.label, String(i))));
+    const shown = long ? pointsIn(detail, windows[+bWeekEl.value || 0]) : detail;
+    panelEl.querySelector('[data-battery-week]').replaceChildren(batteryWeekChart(shown, { width, capacityKWh: state.battery.params.capacityKWh }));
+    panelEl.querySelector('[data-battery-cover]').replaceChildren(coverageChart(coverageFlows(shown), { width }));
+  }
+
+  function renderBattery(width) {
+    batteryEl.hidden = !state.priced;
+    if (!state.battery) return;
+    bResult.hidden = false;
+    const { life, params } = state.battery;
+    const s = life.first.summary;
+    const years = life.byYear.length;
+    renderTiles(panelEl.querySelector('[data-battery-kpis]'), [
+      ['Économie la 1re année', `≈ ${fmt(s.savingsPerYear)} €/an`, `${fmt(s.savings, 2)} € sur ${s.days} jours (${fmt(s.savingsShare * 100, 1)} % du coût spot)`],
+      [`Économie sur ${years} ans`, `≈ ${fmt(life.total)} €`, 'capacité et rendement dégradés selon la garantie'],
+      ['Temps de retour', life.payback != null ? `${fmt(life.payback, 1)} ans` : params.batteryPrice ? 'non atteint' : '—',
+        life.payback != null ? `pour ${fmt(params.batteryPrice)} € de batterie` : params.batteryPrice ? `sur les ${years} ans de garantie` : 'saisir le prix de la batterie'],
+      ['Cycles', fmt(s.cycles, 0), `${fmt(s.cyclesPerDay, 2)} par jour${s.cycleCapPerDay ? ` · garantie : ${fmt(s.cycleCapPerDay, 2)} max` : ''}`],
+    ]);
+    const gross = s.savings - s.stockAdjustment;
+    const sign = (v) => (v >= 0 ? '+ ' : '− ');
+    panelEl.querySelector('[data-battery-bilan]').innerHTML = `<table>
+      <tr><td>Coût spot sans batterie</td><td>${fmt(s.baseCost, 2)} €</td></tr>
+      <tr><td>Gain d'arbitrage (pertes comprises)</td><td>− ${fmt(gross, 2)} €</td></tr>
+      <tr><td>Coût avec batterie</td><td>${fmt(s.withBattery, 2)} €</td></tr>
+      <tr><td>Variation du stock (${fmt(s.initialKWh, 1)} → ${fmt(s.finalKWh, 1)} kWh, au prix moyen)</td><td>${sign(s.stockAdjustment)}${fmt(Math.abs(s.stockAdjustment), 2)} €</td></tr>
+      <tr><td><strong>Économie nette</strong></td><td><strong>${fmt(s.savings, 2)} €</strong></td></tr>
+      <tr><td>Énergie chargée · restituée · pertes</td><td>${fmt(s.chargedKWh)} · ${fmt(s.dischargedKWh)} · ${fmt(s.lossesKWh)} kWh</td></tr>
+    </table><p>L'énergie présente au départ n'est pas gratuite : la différence de stock entre le début et la fin est valorisée au prix spot moyen de la période.</p>`;
+    const strat = panelEl.querySelector('[data-battery-strategy]');
+    strat.replaceChildren(...explainStrategy(life.first).map((t) => { const p = document.createElement('p'); p.textContent = t; return p; }));
+    renderBatteryWeek(width);
+    panelEl.querySelector('[data-battery-profile]').replaceChildren(batteryProfileChart(life.first.profile, { width: width / 2 }));
+    panelEl.querySelector('[data-battery-life]').replaceChildren(lifetimeChart(life.byYear, { width: width / 2, price: params.batteryPrice }));
+  }
+
   /** Chronologie conso × prix ; au-delà de 8 jours, une semaine à la fois (sélecteur). */
   function renderTimeline() {
     if (!state.priced) { timelineEl.replaceChildren(); return; }
@@ -353,6 +521,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
       Object.assign(state, { points, demo, priced: null, priceError: '', tension: null, tensionError: '' });
       weekEl.replaceChildren();
       tensionWeekEl.replaceChildren();
+      resetBattery();
       panel.render();
       loadPrices();
       loadTension();
@@ -371,6 +540,8 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
       const width = chartEl.clientWidth || 720;
       const market = renderMarket(step, width);
       renderTension(width);
+      renderBattery(width);
+      if (state.priced && !bForm.dataset.coverageFor) { bForm.dataset.coverageFor = '1'; renderCoverage(); }
       renderKpis(kpisEl, summarize(state.points), market);
       blocksBar.hidden = false;
       syncToggleAll();
