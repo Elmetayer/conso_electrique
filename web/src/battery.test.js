@@ -96,6 +96,22 @@ describe('mode réaliste (prix du lendemain connus à 13 h)', () => {
     expect(r.summary.savings).toBeCloseTo(0.3, 6); // 1 kWh pris à 0 € puis restitué à 300 €/MWh
   });
 
+  it('charge au départ : le stock consommé est déduit au prix moyen de la période', () => {
+    // pleine au départ : 1 kWh restitué le soir à la place de 200 €/MWh (0,20 €), sans recharge
+    // la nuit (déjà pleine) ; stock 1 → 0 kWh valorisé au prix moyen pondéré : (12×0 + 8×200 + 28×100) / 48
+    const r = simulateBattery(day(), { ...ideal, socInit: 1 });
+    expect(r.summary.initialKWh).toBeCloseTo(1, 9);
+    expect(r.summary.finalKWh).toBeCloseTo(0, 9);
+    expect(r.summary.stockAdjustment).toBeCloseTo(-(4400 / 48) / 1000, 6);
+    expect(r.summary.savings).toBeCloseTo(0.2 - 4400 / 48 / 1000, 6);
+    expect(r.detail[0].socKWh).toBeCloseTo(1, 9);
+  });
+
+  it('charge au départ bornée à la plage de charge', () => {
+    const r = simulateBattery(day(), { ...ideal, socMin: 0.2, socInit: 0 });
+    expect(r.summary.initialKWh).toBeCloseTo(0.2, 9);
+  });
+
   it('démarre vide et ne compte pas l’énergie restante comme un gain', () => {
     const r = simulateBattery(day(), ideal);
     expect(r.detail[0].socKWh).toBeGreaterThanOrEqual(0);

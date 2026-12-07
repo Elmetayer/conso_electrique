@@ -9,7 +9,9 @@
 // Mode réaliste : les prix day-ahead du lendemain sont connus vers 13 h. On replanifie donc chaque
 // jour à 13 h sur l'horizon des prix connus (jusqu'à la fin du lendemain) et on n'applique les
 // décisions que jusqu'au 13 h suivant. Avant le premier 13 h, l'horizon s'arrête à la fin du jour.
-// La batterie démarre vide (aucune énergie « gratuite ») ; l'énergie restant à la fin est perdue.
+// Charge au départ réglable (socInit, vide par défaut). Pour ne pas créer de gain artificiel, la
+// variation du stock entre le début et la fin est valorisée au prix spot moyen de la période
+// (énergie restituable, donc après pertes de décharge) et intégrée à l'économie.
 //
 // Conventions (cf. data.js) : mesures horodatées en FIN d'intervalle (heure murale stockée en UTC),
 // v = puissance moyenne en W, p = prix day-ahead en €/MWh (null si inconnu).
@@ -22,6 +24,7 @@ export const DEFAULT_BATTERY = {
   roundTrip: 0.9, // rendement aller-retour
   socMin: 0.1, // plage de charge utilisable
   socMax: 1,
+  socInit: null, // charge au départ (fraction de la capacité) ; null = minimum de la plage (vide)
   wearEurPerKWh: 0.05, // coût d'usure par kWh restitué
   gridFeeEurPerKWh: 0, // réseau + taxes par kWh soutiré (s'ajoute au prix spot)
   maxImportKW: 0, // soutirage max (puissance souscrite), 0 = sans limite
@@ -119,15 +122,17 @@ export function simulateBattery(points, params = {}) {
     kDis: Math.floor((P.powerKW * h) / etaD / dq + 1e-9), // palier max en décharge
     wear: P.wearEurPerKWh, fee: P.gridFeeEurPerKWh, maxImport: P.maxImportKW * h, allowExport: P.allowExport,
   };
+  const socInit = Math.min(P.socMax, Math.max(P.socMin, P.socInit ?? P.socMin));
+  const s0 = Math.round(((socInit - P.socMin) * P.capacityKWh) / dq);
   const steps = points.map((pt) => ({ t: pt.t, start: pt.t.getTime() - stepMin * 60_000, load: (pt.v * h) / 1000, p: pt.p ?? null }));
   const decisions = new Int16Array(steps.length);
-  let s = 0; // démarre vide (au minimum de la plage)
+  let s = s0;
   for (const ep of planningEpochs(steps.map((x) => x.start), P.replanHour)) {
     const plan = optimizeHorizon(steps, ep.from, ep.to, s, m);
     for (let k = 0; k < ep.commitTo - ep.from; k++) { decisions[ep.from + k] = plan[k]; s += plan[k]; }
   }
   // Bilan détaillé
-  let soc = 0;
+  let soc = s0;
   const detail = steps.map((st, i) => {
     const d = decisions[i];
     const dE = d * dq;
@@ -146,6 +151,11 @@ export function simulateBattery(points, params = {}) {
   const baseCost = sum((x) => x.base); const withBattery = sum((x) => x.cost);
   const wavg = (w) => { const tw = sum(w); return tw > 0 ? sum((x) => w(x) * (x.p ?? 0)) / tw : null; };
   const days = new Set(detail.map((x) => Math.floor((x.t.getTime() - 60_000) / DAY))).size;
+  // Variation du stock (fin − début), valorisée au prix spot moyen pondéré par la conso, après pertes
+  const initialKWh = s0 * dq; const finalKWh = soc * dq;
+  const refPrice = (wavg((x) => x.load) ?? 0) / 1000;
+  const stockAdjustment = (finalKWh - initialKWh) * etaD * refPrice;
+  const savings = baseCost - withBattery + stockAdjustment;
   return {
     params: P,
     detail,
@@ -153,13 +163,16 @@ export function simulateBattery(points, params = {}) {
       days,
       baseCost,
       withBattery,
-      savings: baseCost - withBattery,
-      savingsShare: baseCost > 0 ? (baseCost - withBattery) / baseCost : 0,
-      savingsPerYear: days ? ((baseCost - withBattery) / days) * 365 : 0,
+      savings,
+      savingsShare: baseCost > 0 ? savings / baseCost : 0,
+      savingsPerYear: days ? (savings / days) * 365 : 0,
+      initialKWh: P.capacityKWh * P.socMin + initialKWh,
+      finalKWh: P.capacityKWh * P.socMin + finalKWh,
+      stockAdjustment,
       wearCost: sum((x) => x.wear),
       chargedKWh: charged,
       dischargedKWh: discharged,
-      lossesKWh: charged - discharged - (detail.at(-1)?.socKWh ?? 0) + P.capacityKWh * P.socMin,
+      lossesKWh: charged - discharged - (finalKWh - initialKWh),
       exportedKWh: sum((x) => Math.max(0, -x.net)),
       cycles: usable > 0 ? discharged / (usable * etaD) : 0,
       avgChargePrice: wavg((x) => x.charge),
