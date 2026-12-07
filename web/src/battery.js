@@ -1,0 +1,204 @@
+// Simulation d'une batterie domestique pilotée sur le prix spot (day-ahead).
+//
+// Algorithme : programmation dynamique sur l'état de charge, discrétisé par paliers (0,1 kWh par
+// défaut). À chaque pas de temps, la batterie peut se charger, rester au repos ou se décharger ;
+// on cherche la suite de décisions qui minimise le coût total sur un horizon donné, en tenant
+// compte du rendement, de la puissance maximale, de l'usure, du soutirage maximal et, si l'option
+// est active, de la réinjection au réseau.
+//
+// Mode réaliste : les prix day-ahead du lendemain sont connus vers 13 h. On replanifie donc chaque
+// jour à 13 h sur l'horizon des prix connus (jusqu'à la fin du lendemain) et on n'applique les
+// décisions que jusqu'au 13 h suivant. Avant le premier 13 h, l'horizon s'arrête à la fin du jour.
+// La batterie démarre vide (aucune énergie « gratuite ») ; l'énergie restant à la fin est perdue.
+//
+// Conventions (cf. data.js) : mesures horodatées en FIN d'intervalle (heure murale stockée en UTC),
+// v = puissance moyenne en W, p = prix day-ahead en €/MWh (null si inconnu).
+
+import { stepMinutes } from './data.js';
+
+export const DEFAULT_BATTERY = {
+  capacityKWh: 5, // capacité utile
+  powerKW: 2.5, // puissance max de charge et de décharge (côté réseau)
+  roundTrip: 0.9, // rendement aller-retour
+  socMin: 0.1, // plage de charge utilisable
+  socMax: 1,
+  wearEurPerKWh: 0.05, // coût d'usure par kWh restitué
+  gridFeeEurPerKWh: 0, // réseau + taxes par kWh soutiré (s'ajoute au prix spot)
+  maxImportKW: 0, // soutirage max (puissance souscrite), 0 = sans limite
+  allowExport: false, // réinjection au réseau, rémunérée au prix spot
+  replanHour: 13, // heure de publication des prix du lendemain
+  stepKWh: 0.1, // finesse de la discrétisation
+};
+
+const H = 3_600_000;
+const TIE_BREAK = 1e-7; // € par palier déplacé, sans effet sur le bilan
+const DAY = 86_400_000;
+
+/** Débuts de planification (index de pas) et fin d'horizon associée, en mode réaliste. */
+export function planningEpochs(starts, replanHour = 13) {
+  const n = starts.length;
+  const epochs = [];
+  const dayEnd = (ms, extraDays) => Math.floor(ms / DAY) * DAY + (1 + extraDays) * DAY;
+  let i = 0;
+  while (i < n) {
+    const t = starts[i];
+    const hour = (t % DAY) / H;
+    const horizonEnd = dayEnd(t, hour >= replanHour ? 1 : 0);
+    const nextReplan = hour >= replanHour ? Math.floor(t / DAY) * DAY + DAY + replanHour * H : Math.floor(t / DAY) * DAY + replanHour * H;
+    let commit = i; while (commit < n && starts[commit] < nextReplan) commit++;
+    let end = i; while (end < n && starts[end] < horizonEnd) end++;
+    epochs.push({ from: i, commitTo: Math.max(commit, i + 1), to: Math.max(end, commit, i + 1) });
+    i = Math.max(commit, i + 1);
+  }
+  return epochs;
+}
+
+/**
+ * Optimise un horizon [from, to[ à partir de l'état s0 (index de palier) ; renvoie les décisions
+ * (variation de palier par pas) de from à to.
+ */
+function optimizeHorizon(steps, from, to, s0, m) {
+  const len = to - from;
+  const S = m.nStates;
+  const INF = Infinity;
+  let next = new Float64Array(S); // coût futur, nul à la fin de l'horizon
+  const choice = new Int16Array(len * S);
+  for (let k = len - 1; k >= 0; k--) {
+    const st = steps[from + k];
+    const cur = new Float64Array(S).fill(INF);
+    for (let s = 0; s < S; s++) {
+      let best = INF; let bestD = 0;
+      const lo = st.p == null ? 0 : Math.max(-s, -m.kDis);
+      const hi = st.p == null ? 0 : Math.min(S - 1 - s, m.kChg);
+      for (let d = lo; d <= hi; d++) {
+        const c = stepCost(st, d, m);
+        if (c === INF) continue;
+        // départage des égalités : à coût égal, le moins d'énergie déplacée (donc le moins de cycles)
+        const total = c + TIE_BREAK * Math.abs(d) + next[s + d];
+        if (total < best - 1e-12) { best = total; bestD = d; }
+      }
+      cur[s] = best; choice[k * S + s] = bestD;
+    }
+    next = cur;
+  }
+  const out = new Int16Array(len);
+  let s = s0;
+  for (let k = 0; k < len; k++) { const d = choice[k * S + s]; out[k] = d; s += d; }
+  return out;
+}
+
+/** Coût (€) d'un pas pour une variation de d paliers ; Infinity si la décision est interdite. */
+function stepCost(st, d, m) {
+  const dE = d * m.dq; // énergie stockée (kWh), > 0 en charge
+  const charge = dE > 0 ? dE / m.etaC : 0; // kWh pris au réseau pour charger
+  const discharge = dE < 0 ? -dE * m.etaD : 0; // kWh restitués
+  const net = st.load + charge - discharge; // kWh soutirés (< 0 : réinjectés)
+  if (net < -1e-9 && !m.allowExport) return Infinity;
+  if (m.maxImport > 0 && charge > 0 && net > Math.max(m.maxImport, st.load) + 1e-9) return Infinity;
+  if (st.p == null) return 0;
+  const price = st.p / 1000;
+  const grid = net >= 0 ? net * (price + m.fee) : net * price;
+  return grid + discharge * m.wear;
+}
+
+/**
+ * Simule la batterie sur des mesures valorisées (v en W, p en €/MWh).
+ * Renvoie le bilan, le détail par pas et les éléments d'explication de la stratégie.
+ */
+export function simulateBattery(points, params = {}) {
+  const P = { ...DEFAULT_BATTERY, ...params };
+  const stepMin = stepMinutes(points);
+  const h = stepMin / 60;
+  const etaC = Math.sqrt(P.roundTrip); const etaD = Math.sqrt(P.roundTrip);
+  const usable = P.capacityKWh * (P.socMax - P.socMin);
+  const nStates = Math.max(1, Math.round(usable / P.stepKWh)) + 1;
+  const dq = usable / (nStates - 1 || 1);
+  const m = {
+    nStates, dq, etaC, etaD,
+    kChg: Math.floor((P.powerKW * h * etaC) / dq + 1e-9), // palier max en charge (puissance côté réseau)
+    kDis: Math.floor((P.powerKW * h) / etaD / dq + 1e-9), // palier max en décharge
+    wear: P.wearEurPerKWh, fee: P.gridFeeEurPerKWh, maxImport: P.maxImportKW * h, allowExport: P.allowExport,
+  };
+  const steps = points.map((pt) => ({ t: pt.t, start: pt.t.getTime() - stepMin * 60_000, load: (pt.v * h) / 1000, p: pt.p ?? null }));
+  const decisions = new Int16Array(steps.length);
+  let s = 0; // démarre vide (au minimum de la plage)
+  for (const ep of planningEpochs(steps.map((x) => x.start), P.replanHour)) {
+    const plan = optimizeHorizon(steps, ep.from, ep.to, s, m);
+    for (let k = 0; k < ep.commitTo - ep.from; k++) { decisions[ep.from + k] = plan[k]; s += plan[k]; }
+  }
+  // Bilan détaillé
+  let soc = 0;
+  const detail = steps.map((st, i) => {
+    const d = decisions[i];
+    const dE = d * dq;
+    const charge = dE > 0 ? dE / etaC : 0;
+    const discharge = dE < 0 ? -dE * etaD : 0;
+    soc += d;
+    const net = st.load + charge - discharge;
+    const priced = st.p != null;
+    const price = priced ? st.p / 1000 : 0;
+    const base = priced ? st.load * (price + P.gridFeeEurPerKWh) : 0;
+    const grid = priced ? (net >= 0 ? net * (price + P.gridFeeEurPerKWh) : net * price) : 0;
+    return { t: st.t, p: st.p, load: st.load, charge, discharge, net, socKWh: P.capacityKWh * P.socMin + soc * dq, base, cost: grid + discharge * P.wearEurPerKWh, wear: discharge * P.wearEurPerKWh };
+  });
+  const sum = (f) => detail.reduce((a, x) => a + f(x), 0);
+  const charged = sum((x) => x.charge); const discharged = sum((x) => x.discharge);
+  const baseCost = sum((x) => x.base); const withBattery = sum((x) => x.cost);
+  const wavg = (w) => { const tw = sum(w); return tw > 0 ? sum((x) => w(x) * (x.p ?? 0)) / tw : null; };
+  const days = new Set(detail.map((x) => Math.floor((x.t.getTime() - 60_000) / DAY))).size;
+  return {
+    params: P,
+    detail,
+    summary: {
+      days,
+      baseCost,
+      withBattery,
+      savings: baseCost - withBattery,
+      savingsShare: baseCost > 0 ? (baseCost - withBattery) / baseCost : 0,
+      savingsPerYear: days ? ((baseCost - withBattery) / days) * 365 : 0,
+      wearCost: sum((x) => x.wear),
+      chargedKWh: charged,
+      dischargedKWh: discharged,
+      lossesKWh: charged - discharged - (detail.at(-1)?.socKWh ?? 0) + P.capacityKWh * P.socMin,
+      exportedKWh: sum((x) => Math.max(0, -x.net)),
+      cycles: usable > 0 ? discharged / (usable * etaD) : 0,
+      avgChargePrice: wavg((x) => x.charge),
+      avgDischargePrice: wavg((x) => x.discharge),
+      avgPrice: wavg((x) => x.load),
+    },
+    profile: slotProfile(detail, stepMin),
+  };
+}
+
+/** Charge et décharge moyennes par créneau de la journée (kWh par jour), pour expliquer la stratégie. */
+export function slotProfile(detail, stepMin) {
+  const n = Math.round(1440 / stepMin);
+  const acc = Array.from({ length: n }, () => ({ charge: 0, discharge: 0, price: 0, np: 0 }));
+  const days = new Set();
+  for (const x of detail) {
+    const start = new Date(x.t.getTime() - stepMin * 60_000);
+    days.add(Math.floor(start.getTime() / DAY));
+    const slot = Math.floor((start.getUTCHours() * 60 + start.getUTCMinutes()) / stepMin);
+    acc[slot].charge += x.charge; acc[slot].discharge += x.discharge;
+    if (x.p != null) { acc[slot].price += x.p; acc[slot].np += 1; }
+  }
+  const nd = days.size || 1;
+  return acc.map((a, slot) => ({ slot, step: stepMin, charge: a.charge / nd, discharge: a.discharge / nd, price: a.np ? a.price / a.np : null }));
+}
+
+/** Plages horaires (début, fin en minutes) où la batterie charge ou décharge le plus. */
+export function mainWindows(profile, key, share = 0.8) {
+  const total = profile.reduce((a, x) => a + x[key], 0);
+  if (total <= 0) return [];
+  const ranked = [...profile].sort((a, b) => b[key] - a[key]);
+  const keep = new Set(); let acc = 0;
+  for (const x of ranked) { if (acc >= share * total || x[key] <= 0) break; keep.add(x.slot); acc += x[key]; }
+  const step = profile[0].step;
+  const windows = [];
+  for (const x of profile) {
+    if (!keep.has(x.slot)) continue;
+    const last = windows.at(-1);
+    if (last && last.end === x.slot * step) last.end += step; else windows.push({ start: x.slot * step, end: (x.slot + 1) * step });
+  }
+  return windows;
+}

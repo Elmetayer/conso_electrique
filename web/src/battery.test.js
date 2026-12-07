@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import { parseTimestamp } from './data.js';
+import { mainWindows, planningEpochs, simulateBattery } from './battery.js';
+
+const T = (s) => parseTimestamp(s);
+// Une journée au pas de 30 min : 1 kW de conso constante ; prix 0 €/MWh de 0 h à 6 h, 200 €/MWh de 18 h à 22 h, 100 sinon
+function day(date = '2026-11-19', { load = 1000, cheap = 0, dear = 200, mid = 100, loadFn } = {}) {
+  const pts = [];
+  for (let k = 1; k <= 48; k++) {
+    const start = (k - 1) / 2;
+    const t = new Date(T(`${date} 00:00`).getTime() + k * 1_800_000);
+    const p = start < 6 ? cheap : start >= 18 && start < 22 ? dear : mid;
+    pts.push({ t, v: loadFn ? loadFn(start) : load, p });
+  }
+  return pts;
+}
+const ideal = { capacityKWh: 1, powerKW: 10, roundTrip: 1, socMin: 0, socMax: 1, wearEurPerKWh: 0, gridFeeEurPerKWh: 0 };
+
+describe('simulateBattery : cas calculables à la main', () => {
+  it('batterie idéale de 1 kWh : 1 kWh acheté à 0 €, restitué à la place de 200 €/MWh → 0,20 €', () => {
+    const r = simulateBattery(day(), ideal);
+    expect(r.summary.savings).toBeCloseTo(0.2, 6);
+    expect(r.summary.chargedKWh).toBeCloseTo(1, 6);
+    expect(r.summary.avgChargePrice).toBeCloseTo(0, 6);
+    expect(r.summary.avgDischargePrice).toBeCloseTo(200, 6);
+    expect(r.summary.cycles).toBeCloseTo(1, 6);
+  });
+
+  it('rendement de 81 % : 0,9 kWh restitué → 0,18 € ; pertes de 0,19 kWh', () => {
+    const r = simulateBattery(day(), { ...ideal, roundTrip: 0.81 });
+    expect(r.summary.savings).toBeCloseTo(0.18, 6);
+    expect(r.summary.chargedKWh).toBeCloseTo(1 / 0.9, 6);
+    expect(r.summary.dischargedKWh).toBeCloseTo(0.9, 6);
+    expect(r.summary.lossesKWh).toBeCloseTo(1 / 0.9 - 0.9, 6);
+  });
+
+  it('usure plus chère que l’écart de prix : la batterie ne sert pas', () => {
+    const r = simulateBattery(day(), { ...ideal, wearEurPerKWh: 0.25 });
+    expect(r.summary.savings).toBeCloseTo(0, 9);
+    expect(r.summary.chargedKWh).toBe(0);
+  });
+
+  it('usure de 0,05 €/kWh : décompte de l’usure dans le bilan', () => {
+    const r = simulateBattery(day(), { ...ideal, wearEurPerKWh: 0.05 });
+    expect(r.summary.savings).toBeCloseTo(0.15, 6);
+    expect(r.summary.wearCost).toBeCloseTo(0.05, 6);
+  });
+
+  it('sans réinjection, la décharge est limitée à la conso ; avec, l’énergie est revendue au prix spot', () => {
+    const noLoadEvening = day('2026-11-19', { loadFn: (h) => (h >= 18 && h < 22 ? 0 : 1000) });
+    expect(simulateBattery(noLoadEvening, ideal).summary.savings).toBeCloseTo(0.1, 6); // décharge à 100 €/MWh hors soirée
+    const r = simulateBattery(noLoadEvening, { ...ideal, allowExport: true });
+    expect(r.summary.savings).toBeCloseTo(0.2, 6);
+    expect(r.summary.exportedKWh).toBeCloseTo(1, 6);
+  });
+
+  it('puissance limitée : 1 kWh ne se décharge pas en un seul pas de 30 min à 1 kW', () => {
+    const r = simulateBattery(day(), { ...ideal, powerKW: 1 });
+    expect(Math.max(...r.detail.map((x) => x.discharge))).toBeLessThanOrEqual(0.5 + 1e-9);
+    expect(r.summary.savings).toBeCloseTo(0.2, 6);
+  });
+
+  it('soutirage max : pas de charge au-delà de la puissance souscrite', () => {
+    const r = simulateBattery(day(), { ...ideal, maxImportKW: 1.5 });
+    for (const x of r.detail) expect(x.net).toBeLessThanOrEqual(0.75 + 1e-9);
+    expect(r.summary.savings).toBeCloseTo(0.2, 6);
+  });
+
+  it('frais de réseau par kWh soutiré : les pertes coûtent aussi ces frais', () => {
+    const r = simulateBattery(day(), { ...ideal, roundTrip: 0.81, gridFeeEurPerKWh: 0.1 });
+    // 0,9 kWh évités le soir à (0,2 + 0,1) ; 1/0,9 kWh achetés la nuit à (0 + 0,1)
+    expect(r.summary.savings).toBeCloseTo(0.9 * 0.3 - (1 / 0.9) * 0.1, 6);
+  });
+
+  it('prix inconnu : la batterie reste au repos sur ces créneaux', () => {
+    const pts = day().map((x, i) => (i >= 36 ? { ...x, p: null } : x));
+    const r = simulateBattery(pts, ideal);
+    expect(r.detail.slice(36).every((x) => x.charge === 0 && x.discharge === 0)).toBe(true);
+  });
+});
+
+describe('mode réaliste (prix du lendemain connus à 13 h)', () => {
+  it('replanifie chaque jour à 13 h, horizon jusqu’à la fin du lendemain', () => {
+    const starts = []; const d0 = T('2026-11-19 00:00').getTime();
+    for (let k = 0; k < 96; k++) starts.push(d0 + k * 1_800_000);
+    const ep = planningEpochs(starts, 13);
+    expect(ep.map((e) => [e.from, e.commitTo, e.to])).toEqual([[0, 26, 48], [26, 74, 96], [74, 96, 96]]);
+  });
+
+  it('un pic de prix le lendemain matin est anticipé grâce à la publication de 13 h', () => {
+    const d1 = day('2026-11-19', { cheap: 100, dear: 100, mid: 100 });
+    d1.forEach((x, i) => { if (i >= 28 && i < 30) x.p = 0; }); // 14 h – 15 h gratuit
+    const d2 = day('2026-11-20', { cheap: 100, dear: 100, mid: 100 });
+    d2.forEach((x, i) => { if (i < 2) x.p = 300; }); // 0 h – 1 h très cher le lendemain
+    const r = simulateBattery([...d1, ...d2], ideal);
+    expect(r.summary.savings).toBeCloseTo(0.3, 6); // 1 kWh pris à 0 € puis restitué à 300 €/MWh
+  });
+
+  it('démarre vide et ne compte pas l’énergie restante comme un gain', () => {
+    const r = simulateBattery(day(), ideal);
+    expect(r.detail[0].socKWh).toBeGreaterThanOrEqual(0);
+    expect(r.summary.withBattery).toBeLessThanOrEqual(r.summary.baseCost);
+  });
+});
+
+describe('explication', () => {
+  it('repère les plages de charge (nuit) et de décharge (soirée)', () => {
+    const r = simulateBattery([...day('2026-11-19'), ...day('2026-11-20')], { ...ideal, capacityKWh: 3 });
+    const c = mainWindows(r.profile, 'charge');
+    const d = mainWindows(r.profile, 'discharge');
+    expect(c.every((w) => w.end <= 6 * 60)).toBe(true);
+    expect(d.every((w) => w.start >= 18 * 60 && w.end <= 22 * 60)).toBe(true);
+  });
+});
