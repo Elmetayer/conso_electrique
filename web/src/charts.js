@@ -111,7 +111,8 @@ export function longHeatmap(rows, { cap, width = 720, margins = null } = {}) {
     marks: [
       Plot.barX(dayData, { y: 'date', x: 'v', fill, fillOpacity: 0.75, inset: rowH > 6 ? 0.5 : 0,
         channels: { Jour: (d) => fmtDay(d.date), [M.day.tip]: (d) => `${fmtNum(d.v, M.day.digits + 1)} ${M.day.unit}` },
-        tip: { format: { x: false, y: false, fill: false } } }),
+        // histogramme étroit : l'infobulle s'ouvre vers la gauche, par-dessus la carte, au lieu d'être coupée
+        tip: { anchor: 'right', format: { x: false, y: false, fill: false } } }),
       Plot.ruleX([0]),
     ],
   });
