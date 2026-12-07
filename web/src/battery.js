@@ -27,6 +27,7 @@ export const DEFAULT_BATTERY = {
   socInit: null, // charge au départ (fraction de la capacité) ; null = minimum de la plage (vide)
   wearEurPerKWh: 0, // coût par kWh restitué (facultatif ; l'usure passe par la garantie ci-dessous)
   warrantyYears: 10, // durée garantie par le constructeur
+  warrantyCycles: 6000, // cycles garantis sur cette durée (0 = pas de limite)
   capacityRetention: 0.9, // capacité garantie en fin de garantie (part de la capacité initiale)
   efficiencyRetention: 0.9, // rendement garanti en fin de garantie (part du rendement initial)
   batteryPrice: null, // prix de la batterie installée (€), pour le temps de retour
@@ -80,8 +81,10 @@ function optimizeHorizon(steps, from, to, s0, m) {
       for (let d = lo; d <= hi; d++) {
         const c = stepCost(st, d, m);
         if (c === INF) continue;
+        // coût fictif par kWh restitué (respect des cycles garantis) : guide le choix, hors bilan ;
         // départage des égalités : à coût égal, le moins d'énergie déplacée (donc le moins de cycles)
-        const total = c + TIE_BREAK * Math.abs(d) + next[s + d];
+        const shadow = d < 0 ? -d * m.dq * m.etaD * m.shadow : 0;
+        const total = c + shadow + TIE_BREAK * Math.abs(d) + next[s + d];
         if (total < best - 1e-12) { best = total; bestD = d; }
       }
       cur[s] = best; choice[k * S + s] = bestD;
@@ -114,6 +117,28 @@ function stepCost(st, d, m) {
  */
 export function simulateBattery(points, params = {}) {
   const P = { ...DEFAULT_BATTERY, ...params };
+  const cap = cyclesCapPerDay(P);
+  if (P._shadowEurPerMWh != null || !cap) return runBattery(points, P);
+  // Cycles garantis : plus petit coût fictif par kWh restitué qui respecte le plafond de cycles par jour
+  // (relaxation lagrangienne ; si plusieurs écarts sont strictement identiques, le plafond peut
+  // conduire à un peu moins de cycles que permis)
+  let r = runBattery(points, { ...P, _shadowEurPerMWh: 0 });
+  if (r.summary.cyclesPerDay <= cap + 1e-9) return r;
+  const prices = points.map((x) => x.p).filter((x) => x != null);
+  let lo = 0; let hi = Math.max(1, Math.max(...prices) - Math.min(...prices));
+  let best = runBattery(points, { ...P, _shadowEurPerMWh: hi });
+  for (let i = 0; i < 14 && hi - lo > 0.25; i++) {
+    const mid = (lo + hi) / 2;
+    const rm = runBattery(points, { ...P, _shadowEurPerMWh: mid });
+    if (rm.summary.cyclesPerDay <= cap + 1e-9) { hi = mid; best = rm; } else lo = mid;
+  }
+  return best;
+}
+
+/** Plafond moyen de cycles par jour autorisé par la garantie (0 = sans limite). */
+export const cyclesCapPerDay = (P) => (P.warrantyCycles > 0 && P.warrantyYears > 0 ? P.warrantyCycles / (P.warrantyYears * 365) : 0);
+
+function runBattery(points, P) {
   const stepMin = stepMinutes(points);
   const h = stepMin / 60;
   const etaC = Math.sqrt(P.roundTrip); const etaD = Math.sqrt(P.roundTrip);
@@ -125,6 +150,7 @@ export function simulateBattery(points, params = {}) {
     kChg: Math.floor((P.powerKW * h * etaC) / dq + 1e-9), // palier max en charge (puissance côté réseau)
     kDis: Math.floor((P.powerKW * h) / etaD / dq + 1e-9), // palier max en décharge
     wear: P.wearEurPerKWh, fee: P.gridFeeEurPerKWh, maxImport: P.maxImportKW * h, allowExport: P.allowExport,
+    shadow: (P._shadowEurPerMWh ?? 0) / 1000,
   };
   const socInit = Math.min(P.socMax, Math.max(P.socMin, P.socInit ?? P.socMin));
   const s0 = Math.round(((socInit - P.socMin) * P.capacityKWh) / dq);
@@ -179,6 +205,9 @@ export function simulateBattery(points, params = {}) {
       lossesKWh: charged - discharged - (finalKWh - initialKWh),
       exportedKWh: sum((x) => Math.max(0, -x.net)),
       cycles: usable > 0 ? discharged / (usable * etaD) : 0,
+      cyclesPerDay: usable > 0 && days ? discharged / (usable * etaD) / days : 0,
+      cycleCapPerDay: cyclesCapPerDay(P),
+      shadowPrice: P._shadowEurPerMWh ?? 0, // €/MWh : écart minimal implicite pour lancer un cycle
       avgChargePrice: wavg((x) => x.charge),
       avgDischargePrice: wavg((x) => x.discharge),
       avgPrice: wavg((x) => x.load),
@@ -239,10 +268,11 @@ export function simulateLifetime(points, params = {}) {
   const P = { ...DEFAULT_BATTERY, ...params };
   const years = Math.max(1, Math.round(P.warrantyYears));
   const first = simulateBattery(points, agedParams(P, 0.5));
+  const shadow = first.summary.shadowPrice; // même règle de cyclage chaque année
   const byYear = [];
   let cumul = 0;
   for (let y = 0; y < years; y++) {
-    const r = y === 0 ? first : simulateBattery(points, agedParams(P, y + 0.5));
+    const r = y === 0 ? first : simulateBattery(points, { ...agedParams(P, y + 0.5), _shadowEurPerMWh: shadow });
     const age = y + 0.5;
     cumul += r.summary.savingsPerYear;
     byYear.push({ year: y + 1, capacityKWh: agedParams(P, age).capacityKWh, roundTrip: agedParams(P, age).roundTrip, savings: r.summary.savingsPerYear, cumul });
@@ -259,4 +289,26 @@ export function paybackYears(byYear, price) {
     prev = y.cumul;
   }
   return null;
+}
+
+const MONTHS_FR = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+
+/** Couverture d'une période par rapport à une année : jours, part de l'année, mois couverts. */
+export function periodCoverage(points) {
+  if (!points.length) return null;
+  const dayKeys = new Set(points.map((x) => Math.floor((x.t.getTime() - 60_000) / DAY)));
+  const byMonth = new Map();
+  for (const d of dayKeys) { const m = new Date(d * DAY).getUTCMonth(); byMonth.set(m, (byMonth.get(m) ?? 0) + 1); }
+  const days = dayKeys.size;
+  return {
+    days,
+    share: Math.min(1, days / 365),
+    fullYear: days >= 360,
+    months: MONTHS_FR.map((label, m) => ({ month: m, label, days: byMonth.get(m) ?? 0 })),
+  };
+}
+
+/** Mesures comprises entre deux jours inclus ('AAAA-MM-JJ'), selon le début d'intervalle. */
+export function pointsBetween(points, from, to) {
+  return points.filter((x) => { const d = new Date(x.t.getTime() - 60_000).toISOString().slice(0, 10); return (!from || d >= from) && (!to || d <= to); });
 }

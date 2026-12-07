@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseTimestamp } from './data.js';
-import { agedParams, mainWindows, paybackYears, planningEpochs, simulateBattery, simulateLifetime } from './battery.js';
+import { agedParams, cyclesCapPerDay, mainWindows, paybackYears, periodCoverage, planningEpochs, pointsBetween, simulateBattery, simulateLifetime } from './battery.js';
 
 const T = (s) => parseTimestamp(s);
 // Une journée au pas de 30 min : 1 kW de conso constante ; prix 0 €/MWh de 0 h à 6 h, 200 €/MWh de 18 h à 22 h, 100 sinon
@@ -14,7 +14,7 @@ function day(date = '2026-11-19', { load = 1000, cheap = 0, dear = 200, mid = 10
   }
   return pts;
 }
-const ideal = { capacityKWh: 1, powerKW: 10, roundTrip: 1, socMin: 0, socMax: 1, wearEurPerKWh: 0, gridFeeEurPerKWh: 0, capacityRetention: 1, efficiencyRetention: 1 };
+const ideal = { capacityKWh: 1, powerKW: 10, roundTrip: 1, socMin: 0, socMax: 1, wearEurPerKWh: 0, gridFeeEurPerKWh: 0, capacityRetention: 1, efficiencyRetention: 1, warrantyCycles: 0 };
 
 describe('simulateBattery : cas calculables à la main', () => {
   it('batterie idéale de 1 kWh : 1 kWh acheté à 0 €, restitué à la place de 200 €/MWh → 0,20 €', () => {
@@ -155,5 +155,42 @@ describe('garantie et durée de vie', () => {
     expect(paybackYears(years, 145)).toBeCloseTo(1.5);
     expect(paybackYears(years, 500)).toBeNull();
     expect(paybackYears(years, null)).toBeNull();
+  });
+});
+
+describe('cycles garantis', () => {
+  // 4 alternances prix bas / prix haut par jour, écarts décroissants : sans limite, 4 cycles par jour
+  function wavy(days = 2) {
+    const pts = [];
+    for (let d = 0; d < days; d++) for (let k = 1; k <= 48; k++) {
+      const t = new Date(T('2026-11-19 00:00').getTime() + d * 86_400_000 + k * 1_800_000);
+      const block = Math.floor((k - 1) / 6) % 2; // 3 h bas, 3 h haut
+      pts.push({ t, v: 2000, p: block ? 160 - 10 * Math.floor((k - 1) / 12) : 50 }); // écarts de 110, 100, 90, 80 €/MWh
+    }
+    return pts;
+  }
+  it('sans limite, la batterie cycle à chaque écart', () => {
+    expect(simulateBattery(wavy(), ideal).summary.cyclesPerDay).toBeCloseTo(4, 6);
+  });
+  it('avec une limite, le plafond moyen de cycles par jour est respecté et expliqué', () => {
+    const p = { ...ideal, warrantyYears: 10, warrantyCycles: 3650 * 2 }; // 2 cycles par jour
+    expect(cyclesCapPerDay(p)).toBeCloseTo(2);
+    const r = simulateBattery(wavy(), p);
+    expect(r.summary.cyclesPerDay).toBeLessThanOrEqual(2 + 1e-9);
+    expect(r.summary.shadowPrice).toBeGreaterThan(0);
+    // les 2 meilleurs écarts par jour (110 et 100 €/MWh) ; le coût fictif ne compte pas dans le bilan
+    expect(r.summary.savings).toBeCloseTo(2 * (0.11 + 0.1), 6);
+  });
+});
+
+describe('période simulée', () => {
+  it('couverture d’une année et filtrage par dates', () => {
+    const pts = [...day('2026-11-19'), ...day('2026-11-20')];
+    const c = periodCoverage(pts);
+    expect(c.days).toBe(2);
+    expect(c.share).toBeCloseTo(2 / 365);
+    expect(c.months[10].days).toBe(2);
+    expect(c.fullYear).toBe(false);
+    expect(pointsBetween(pts, '2026-11-20', '2026-11-20')).toHaveLength(48);
   });
 });
