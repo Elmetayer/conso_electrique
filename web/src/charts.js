@@ -57,26 +57,89 @@ const tipChannels = (metric = 'power') => ({
 const metricOf = (rows) => rows[0]?.metric ?? 'power';
 
 /** Heatmap « long » : une ligne par jour (plus récent en haut), une colonne par créneau (1 h ou 30 min). */
-export function longHeatmap(rows, { cap, width = 720 } = {}) {
+export function longHeatmap(rows, { cap, width = 720, margins = null } = {}) {
   const step = stepOf(rows);
   const slots = slotsFor(step);
   const days = [...new Set(rows.map((r) => r.date))].sort().reverse();
-  const w = Math.min(width, 760);
+  const metric = metricOf(rows);
+  const sideW = margins ? 150 : 0; // histogramme des jours, à droite
+  const w = Math.min(width - sideW, 760);
   const marginLeft = 104;
   const cell = Math.max(slots.length > 24 ? 6 : 10, Math.min(28, (w - marginLeft - 10) / slots.length));
   const rowH = days.length <= 14 ? cell : days.length <= 62 ? Math.min(cell, 16) : 9;
   const ticks = days.length > 62 ? days.filter((d) => d.endsWith('-01') || d.endsWith('-15')) : days;
-  return Plot.plot({
-    width: Math.max(w, marginLeft + 10 + cell * slots.length),
-    height: 40 + days.length * rowH,
-    marginLeft,
-    marginTop: 28,
-    x: { type: 'band', domain: slots, axis: 'top', label: null, tickFormat: slotLabel(step, 3), tickSize: 0 },
-    y: { type: 'band', domain: days, label: null, ticks, tickFormat: fmtDay, tickSize: 0 },
-    color: colorScale(rows, cap, metricOf(rows)),
-    marks: [Plot.cell(rows, { x: 'slot', y: 'date', fill: 'value', inset: rowH > 12 && cell > 12 ? 1 : 0.5, rx: rowH > 12 && cell > 12 ? 2 : 1, channels: tipChannels(metricOf(rows)), tip })],
+  const heatW = Math.max(w, marginLeft + 10 + cell * slots.length);
+  const heatH = 40 + days.length * rowH;
+  // marges explicites et bandes sans espacement : les histogrammes s'alignent case à case
+  const frame = { marginLeft, marginRight: 10, marginTop: 28, marginBottom: 12 };
+  const xBand = { type: 'band', domain: slots, padding: 0 };
+  const yBand = { type: 'band', domain: days, padding: 0 };
+  const color = colorScale(rows, cap, metric);
+  const heat = Plot.plot({
+    ...frame,
+    width: heatW,
+    height: heatH,
+    x: { ...xBand, axis: 'top', label: null, tickFormat: slotLabel(step, 3), tickSize: 0 },
+    y: { ...yBand, label: null, ticks, tickFormat: fmtDay, tickSize: 0 },
+    color: margins ? { ...color, legend: false } : color,
+    marks: [Plot.cell(rows, { x: 'slot', y: 'date', fill: 'value', inset: rowH > 12 && cell > 12 ? 1 : 0.5, rx: rowH > 12 && cell > 12 ? 2 : 1, channels: tipChannels(metric), tip })],
   });
+  if (!margins) return heat;
+
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#c2410c';
+  const fill = (d) => (d.v < 0 ? '#2563eb' : accent);
+  const M = MARGIN_UNITS[metric];
+  const slotData = margins.bySlot.map((d) => ({ ...d, v: M.slot.conv(d.value) }));
+  const dayData = margins.byDay.map((d) => ({ ...d, v: M.day.conv(d.value) }));
+  const top = Plot.plot({
+    ...frame, marginTop: 22, marginBottom: 4,
+    width: heatW, height: 110,
+    x: { ...xBand, axis: null },
+    y: { label: M.slot.label, grid: true, ticks: 3, tickFormat: (v) => fmtNum(v, M.slot.digits) },
+    marks: [
+      Plot.barY(slotData, { x: 'slot', y: 'v', fill, fillOpacity: 0.75, inset: cell > 8 ? 1 : 0.5,
+        channels: { Créneau: (d) => `${hhmm(d.slot * d.step)} – ${hhmm((d.slot + 1) * d.step)}`, [M.slot.tip]: (d) => `${fmtNum(d.v, M.slot.digits + 1)} ${M.slot.unit}` },
+        tip: { format: { x: false, y: false, fill: false } } }),
+      Plot.ruleY([0]),
+    ],
+  });
+  const right = Plot.plot({
+    ...frame, marginLeft: 6, marginRight: 18,
+    width: sideW, height: heatH,
+    y: { ...yBand, axis: null },
+    x: { axis: 'top', label: M.day.label, grid: true, ticks: 2, tickFormat: (v) => fmtNum(v, M.day.digits), labelAnchor: 'left' },
+    marks: [
+      Plot.barX(dayData, { y: 'date', x: 'v', fill, fillOpacity: 0.75, inset: rowH > 6 ? 0.5 : 0,
+        channels: { Jour: (d) => fmtDay(d.date), [M.day.tip]: (d) => `${fmtNum(d.v, M.day.digits + 1)} ${M.day.unit}` },
+        tip: { format: { x: false, y: false, fill: false } } }),
+      Plot.ruleX([0]),
+    ],
+  });
+  const div = document.createElement('div');
+  div.className = 'heatmap-composite';
+  div.style.gridTemplateColumns = `${heatW}px ${sideW}px`;
+  const cellOf = (...nodes) => { const c = document.createElement('div'); c.append(...nodes); return c; };
+  const legend = cellOf(Plot.legend({ color: { ...color, legend: true }, marginLeft: 16, marginRight: 28, width: 320 }));
+  legend.className = 'hm-legend';
+  div.append(legend, cellOf(top), cellOf(), cellOf(heat), cellOf(right));
+  return div;
 }
+
+// Unités des histogrammes en marge de la heatmap, selon la grandeur affichée
+const MARGIN_UNITS = {
+  power: {
+    slot: { label: 'kW moyen', tip: 'Puissance moyenne', unit: 'kW', digits: 1, conv: (w) => w / 1000 },
+    day: { label: 'kWh / jour', tip: 'Énergie du jour', unit: 'kWh', digits: 0, conv: (v) => v },
+  },
+  price: {
+    slot: { label: '€/MWh moyen', tip: 'Prix moyen', unit: '€/MWh', digits: 0, conv: (v) => v },
+    day: { label: '€/MWh moyen', tip: 'Prix moyen du jour', unit: '€/MWh', digits: 0, conv: (v) => v },
+  },
+  cost: {
+    slot: { label: 'c€ moyen', tip: 'Coût moyen', unit: 'c€', digits: 1, conv: (v) => v * 100 },
+    day: { label: '€ / jour', tip: 'Coût du jour', unit: '€', digits: 1, conv: (v) => v },
+  },
+};
 
 /** Heatmap « par mois » : petits multiples, un mois = jours (x) × créneaux (y, 0 h en haut). */
 export function monthHeatmap(rows, { cap, width = 960 } = {}) {
@@ -347,8 +410,9 @@ function download(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-function serialize(svg) {
+function serialize(svg, at = null) {
   const clone = svg.cloneNode(true);
+  if (at) { clone.setAttribute('x', at.x); clone.setAttribute('y', at.y); }
   const cs = getComputedStyle(svg);
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   clone.style.fontFamily = cs.fontFamily;
@@ -356,33 +420,40 @@ function serialize(svg) {
   return new XMLSerializer().serializeToString(clone);
 }
 
-/** Exporte le graphique principal en SVG. */
-export function exportSvg(chart, filename) {
-  const svgs = chart.tagName === 'svg' ? [chart] : [...chart.querySelectorAll('svg')];
-  const main = svgs[svgs.length - 1];
-  download(new Blob([serialize(main)], { type: 'image/svg+xml' }), filename);
+/** SVG de premier niveau d'un graphique (légende, histogrammes…) et leur position dans le conteneur. */
+function layoutOf(chart) {
+  const svgs = chart.tagName === 'svg' ? [chart] : [...chart.querySelectorAll('svg')].filter((sv) => !sv.parentElement.closest('svg'));
+  const box = chart.getBoundingClientRect();
+  const items = svgs.map((sv) => { const r = sv.getBoundingClientRect(); return { svg: sv, x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height }; });
+  return { items, width: Math.max(...items.map((i) => i.x + i.w)), height: Math.max(...items.map((i) => i.y + i.h)) };
 }
 
-/** Exporte le graphique (légende comprise) en PNG haute résolution. */
+/** Exporte le graphique (légende et histogrammes compris), à la disposition affichée, en SVG. */
+export function exportSvg(chart, filename) {
+  const { items, width, height } = layoutOf(chart);
+  const pad = 8;
+  const parts = items.map(({ svg, x, y }) => serialize(svg, { x: x + pad, y: y + pad }));
+  const bg = getComputedStyle(document.body).backgroundColor || '#fff';
+  const out = `<svg xmlns="http://www.w3.org/2000/svg" width="${width + 2 * pad}" height="${height + 2 * pad}"><rect width="100%" height="100%" fill="${bg}"/>${parts.join('')}</svg>`;
+  download(new Blob([out], { type: 'image/svg+xml' }), filename);
+}
+
+/** Exporte le graphique (légende et histogrammes compris), à la disposition affichée, en PNG haute résolution. */
 export async function exportPng(chart, filename, scale = 2) {
-  const svgs = chart.tagName === 'svg' ? [chart] : [...chart.querySelectorAll('svg')];
-  const sizes = svgs.map((s) => s.getBoundingClientRect());
-  const width = Math.max(...sizes.map((s) => s.width));
-  const height = sizes.reduce((h, s) => h + s.height + 8, 16);
+  const { items, width, height } = layoutOf(chart);
+  const pad = 8;
   const canvas = document.createElement('canvas');
-  canvas.width = width * scale;
-  canvas.height = height * scale;
+  canvas.width = (width + 2 * pad) * scale;
+  canvas.height = (height + 2 * pad) * scale;
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
   ctx.fillStyle = getComputedStyle(document.body).backgroundColor || '#fff';
-  ctx.fillRect(0, 0, width, height);
-  let y = 8;
-  for (let i = 0; i < svgs.length; i++) {
+  ctx.fillRect(0, 0, width + 2 * pad, height + 2 * pad);
+  for (const { svg, x, y, w, h } of items) {
     const img = new Image();
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(serialize(svgs[i]));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(serialize(svg));
     await img.decode();
-    ctx.drawImage(img, 0, y, sizes[i].width, sizes[i].height);
-    y += sizes[i].height + 8;
+    ctx.drawImage(img, x + pad, y + pad, w, h);
   }
   canvas.toBlob((blob) => download(blob, filename), 'image/png');
 }

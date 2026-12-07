@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aggregate, aggregateHourly, apiRange, mergePoints, parseApiResponse, parseEnedisCsv, parseTimestamp, splitRange, summarize, toCsv } from './data.js';
+import { aggregate, aggregateHourly, apiRange, marginals, mergePoints, parseApiResponse, parseEnedisCsv, parseTimestamp, splitRange, summarize, toCsv } from './data.js';
 
 const CSV = `Identifiant PRM;Type de donnees;Date de debut;Date de fin;Grandeur physique;Grandeur metier;Etape metier;Unite;Pas en minutes
 12345678901234;Courbe de charge;01/04/2026;02/04/2026;Energie active;Consommation;Comptage Brut;W;
@@ -105,5 +105,26 @@ describe('splitRange / mergePoints', () => {
     const a = [{ t: parseTimestamp('2026-11-20 01:00'), v: 2 }, { t: parseTimestamp('2026-11-20 00:30'), v: 1 }];
     const b = [{ t: parseTimestamp('2026-11-20 01:00'), v: 3 }];
     expect(mergePoints([a, b]).map((p) => p.v)).toEqual([1, 3]);
+  });
+});
+
+describe('marginals', () => {
+  // 2 jours × 2 créneaux d'1 h : puissances moyennes en W
+  const rows = [
+    { date: '2026-11-19', slot: 18, step: 60, raw: 2000, metric: 'power' },
+    { date: '2026-11-19', slot: 19, step: 60, raw: 1000, metric: 'power' },
+    { date: '2026-11-20', slot: 18, step: 60, raw: 1000, metric: 'power' },
+  ];
+  it('puissance : moyenne par créneau (W), énergie par jour (kWh)', () => {
+    const m = marginals(rows);
+    expect(m.bySlot).toEqual([{ slot: 18, step: 60, value: 1500 }, { slot: 19, step: 60, value: 1000 }]);
+    expect(m.byDay).toEqual([{ date: '2026-11-19', value: 3 }, { date: '2026-11-20', value: 1 }]);
+  });
+  it('prix : moyennes ; coût : moyenne par créneau et total par jour', () => {
+    const price = marginals(rows.map((r) => ({ ...r, metric: 'price', raw: r.raw / 10 })));
+    expect(price.byDay[0].value).toBe(150);
+    const cost = marginals(rows.map((r) => ({ ...r, metric: 'cost', raw: r.raw / 10000 })));
+    expect(cost.byDay[0].value).toBeCloseTo(0.3);
+    expect(cost.bySlot[0].value).toBeCloseTo(0.15);
   });
 });
