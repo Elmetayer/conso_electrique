@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Comment le simulateur de batterie décide – OptiWatt</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./"><img src="favicon.svg" alt="" width="22" height="22" /> OptiWatt</a>
+    <nav>
+      <a href="./">Application</a>
+      <a href="docs.html">Documentation</a>
+      <a href="algorithme.html" aria-current="page">Algorithme batterie</a>
+      <a href="https://github.com/Elmetayer/conso_electrique" rel="noopener">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="container algo">
+    <header class="algo-hero">
+      <p class="kicker">Simuler une batterie</p>
+      <h1>Comment l'algorithme décide quand charger et décharger</h1>
+      <p class="lead">Une explication pas à pas, avec des exemples animés. Les étapes 1 à 4 utilisent une journée jouet pour voir le raisonnement ; les étapes 5 à 7 font tourner le vrai moteur de l'application sur deux semaines de données d'exemple.</p>
+      <ol class="steps-nav">
+        <li><a href="#probleme">Le problème</a></li>
+        <li><a href="#cout">Le coût d'un créneau</a></li>
+        <li><a href="#dp">Remonter le temps</a></li>
+        <li><a href="#realiste">Ne pas connaître l'avenir</a></li>
+        <li><a href="#cycles">Les cycles garantis</a></li>
+        <li><a href="#vieillissement">Le vieillissement</a></li>
+        <li><a href="#bilan">Un bilan honnête</a></li>
+        <li><a href="#limites">Les limites</a></li>
+      </ol>
+    </header>
+
+    <!-- 1 -->
+    <section id="probleme" class="algo-step">
+      <div class="step-text">
+        <p class="step-num">Étape 1</p>
+        <h2>Le problème : un choix à chaque créneau</h2>
+        <p>La journée est découpée en créneaux (dans l'application : des demi-heures ; ici, pour y voir clair, 8 créneaux de 3 heures). À chaque créneau, on connaît <strong>ta consommation</strong> et <strong>le prix spot</strong>. La batterie a trois choix : <strong>se charger</strong>, <strong>rester au repos</strong> ou <strong>se décharger</strong>.</p>
+        <p>Le but : payer le moins possible au réseau sur l'ensemble de la période. La seule chose à retenir d'un créneau à l'autre, c'est <strong>le niveau de la batterie</strong>. C'est ce qui va rendre le problème soluble exactement.</p>
+        <p class="hint">Batterie jouet : 2 kWh, 1 kWh au plus par créneau, sans pertes pour l'instant.</p>
+      </div>
+      <div class="step-visual card">
+        <div class="viz-title">Journée jouet <span class="muted">· sans batterie : <strong data-day-cost></strong></span></div>
+        <div data-day-chart></div>
+        <div class="legend" aria-hidden="true"><span><i style="background:var(--ink)"></i>prix spot (€/MWh)</span><span><i style="background:#d6d3d1"></i>ta conso (kWh)</span></div>
+      </div>
+    </section>
+
+    <!-- 2 -->
+    <section id="cout" class="algo-step">
+      <div class="step-text">
+        <p class="step-num">Étape 2</p>
+        <h2>Ce que coûte un créneau</h2>
+        <p>Pour une décision donnée, on calcule l'énergie prise au réseau :</p>
+        <p class="formula">réseau = conso + charge − décharge</p>
+        <p>puis son coût : <strong>énergie × prix spot</strong> (plus le réseau et les taxes, si on les renseigne). Avec un <strong>rendement</strong> de 92 %, il faut prendre un peu plus au réseau pour stocker 1 kWh, et la batterie en restitue un peu moins.</p>
+        <p>Certaines décisions sont <strong>impossibles</strong> et écartées : dépasser la puissance, vider ou remplir au-delà de la plage, ou (sans réinjection) restituer plus que ce que tu consommes.</p>
+      </div>
+      <div class="step-visual card">
+        <div class="controls">
+          <label>Créneau <select data-cost-slot></select></label>
+          <label class="check"><input type="checkbox" data-cost-loss /> rendement 92 %</label>
+        </div>
+        <label class="range">Décision : <strong data-cost-label></strong>
+          <input type="range" min="-1" max="1" step="0.25" value="0" data-cost-range />
+          <span class="range-ends"><span>décharger 1 kWh</span><span>repos</span><span>charger 1 kWh</span></span>
+        </label>
+        <div data-cost-flow></div>
+        <div class="cost-result" data-cost-result></div>
+      </div>
+    </section>
+
+    <!-- 3 -->
+    <section id="dp" class="algo-step wide">
+      <div class="step-text">
+        <p class="step-num">Étape 3</p>
+        <h2>La programmation dynamique : remonter le temps</h2>
+        <p>Essayer toutes les combinaisons serait impossible : même sur la journée jouet, il y a déjà plus de 36 000 chemins possibles, et sur un an au pas de 30 minutes, bien plus que d'atomes dans l'univers. L'astuce consiste à <strong>partir de la fin</strong> :</p>
+        <ol>
+          <li>Pour le dernier créneau et chaque niveau de batterie, on note la meilleure décision et ce qu'elle coûte.</li>
+          <li>Pour le créneau d'avant, chaque décision coûte <em>son prix</em> + <em>le meilleur coût déjà calculé</em> pour le niveau où elle mène. On garde la meilleure.</li>
+          <li>On remonte ainsi jusqu'au début, puis on suit les meilleures décisions depuis le niveau de départ : c'est <strong>l'optimum exact</strong>.</li>
+        </ol>
+        <p>Chaque case affiche le coût minimal de la suite de la journée (en centimes) depuis ce niveau ; la flèche montre la meilleure décision.</p>
+      </div>
+      <div class="step-visual card">
+        <div class="controls">
+          <button type="button" data-dp-play>▶ Lancer</button>
+          <button type="button" class="ghost" data-dp-step>Pas à pas</button>
+          <button type="button" class="ghost" data-dp-reset>↺ Recommencer</button>
+          <span class="muted" data-dp-count></span>
+        </div>
+        <div data-dp-grid class="dp-grid"></div>
+        <p class="dp-caption" data-dp-caption aria-live="polite">Cliquez sur « Lancer » : le tableau se remplit de droite à gauche.</p>
+      </div>
+    </section>
+
+    <!-- 4 -->
+    <section id="realiste" class="algo-step">
+      <div class="step-text">
+        <p class="step-num">Étape 4</p>
+        <h2>Ne pas connaître l'avenir : le mode réaliste</h2>
+        <p>Les prix day-ahead du lendemain sont publiés <strong>vers 13 h</strong>. Pour ne pas « tricher », l'application refait le calcul de l'étape 3 <strong>chaque jour à 13 h</strong>, jusqu'au dernier prix connu (la fin du lendemain), et n'<strong>applique</strong> ce plan que jusqu'au lendemain 13 h, avant de recommencer.</p>
+        <p>Un pic de prix le lendemain matin est donc anticipé dès la veille à 13 h ; un pic qui n'est pas encore publié, non.</p>
+      </div>
+      <div class="step-visual card">
+        <div class="controls">
+          <button type="button" data-clock-play>▶ Faire avancer l'horloge</button>
+          <span class="clock" data-clock-label>lun. 00:00</span>
+        </div>
+        <div data-clock-chart></div>
+        <div class="legend" aria-hidden="true"><span><i style="background:#dbeafe"></i>prix connus</span><span><i style="background:#3b82f6"></i>plan calculé</span><span><i style="background:var(--accent)"></i>plan appliqué</span></div>
+      </div>
+    </section>
+
+    <!-- 5 -->
+    <section id="cycles" class="algo-step">
+      <div class="step-text">
+        <p class="step-num">Étape 5 · vrai moteur</p>
+        <h2>Respecter les cycles garantis</h2>
+        <p>Sans garde-fou, l'algorithme lance un cycle dès qu'un écart de prix couvre les pertes. Une garantie de 6 000 cycles sur 10 ans n'en permet que <strong>1,64 par jour</strong> en moyenne.</p>
+        <p>On ajoute alors, <em>seulement pour décider</em>, un <strong>coût fictif par kWh restitué</strong> : plus il est élevé, plus seuls les grands écarts de prix déclenchent un cycle. L'application cherche automatiquement le plus petit coût qui respecte la garantie, par <strong>dichotomie</strong> (on coupe l'intervalle en deux à chaque essai). Ce coût n'entre pas dans le bilan. Ici, les prix ont deux pointes par jour : il faut un coût fictif d'environ 50 €/MWh pour renoncer à la plus petite les jours où elle ne vaut pas le coup.</p>
+        <p class="hint">Batterie de 5 kWh / 2,5 kW, rendement 92 %, sur deux semaines de janvier (données d'exemple).</p>
+      </div>
+      <div class="step-visual card">
+        <label class="range">Coût fictif : <strong data-shadow-label></strong>
+          <input type="range" min="0" max="100" step="2" value="0" data-shadow-range />
+        </label>
+        <div data-shadow-chart></div>
+        <div class="cost-result" data-shadow-result></div>
+        <div class="controls"><button type="button" data-bisect>▶ Laisser l'algorithme chercher</button></div>
+        <div data-bisect-log class="bisect-log" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- 6 -->
+    <section id="vieillissement" class="algo-step">
+      <div class="step-text">
+        <p class="step-num">Étape 6 · vrai moteur</p>
+        <h2>Le vieillissement sur la durée de garantie</h2>
+        <p>La capacité et le rendement baissent <strong>en ligne droite</strong> jusqu'aux valeurs garanties (ici 90 % chacun au bout de 10 ans). Pour l'économie sur la durée de vie, la période est <strong>rejouée une fois par année</strong>, avec la batterie à l'âge du milieu de l'année, ramenée à 12 mois, puis cumulée.</p>
+      </div>
+      <div class="step-visual card">
+        <label class="range">Âge de la batterie : <strong data-age-label></strong>
+          <input type="range" min="0" max="10" step="0.5" value="0" data-age-range />
+        </label>
+        <div class="gauges">
+          <div><span>Capacité</span><div class="gauge"><i data-gauge-cap></i></div><strong data-gauge-cap-label></strong></div>
+          <div><span>Rendement</span><div class="gauge"><i data-gauge-eta></i></div><strong data-gauge-eta-label></strong></div>
+        </div>
+        <div data-life-chart></div>
+      </div>
+    </section>
+
+    <!-- 7 -->
+    <section id="bilan" class="algo-step">
+      <div class="step-text">
+        <p class="step-num">Étape 7 · vrai moteur</p>
+        <h2>Un bilan honnête</h2>
+        <p><strong>Le stock de départ n'est pas gratuit.</strong> Si la batterie commence pleine et finit vide, l'énergie consommée est retirée du gain, valorisée au prix spot moyen de la période.</p>
+        <p><strong>À gain égal, le moins de cycles.</strong> Quand deux stratégies rapportent exactement autant, l'algorithme choisit celle qui déplace le moins d'énergie (une pénalité infime, sans effet sur le bilan).</p>
+      </div>
+      <div class="step-visual card">
+        <div class="controls"><label class="check"><input type="checkbox" data-full-start /> batterie pleine au départ</label></div>
+        <div class="cost-result" data-stock-result></div>
+      </div>
+    </section>
+
+    <!-- 8 -->
+    <section id="limites" class="algo-step">
+      <div class="step-text">
+        <p class="step-num">À garder en tête</p>
+        <h2>Les limites</h2>
+        <ul>
+          <li>C'est le meilleur résultat possible <strong>avec les prix publiés</strong>, mais avec une consommation <strong>supposée connue à l'avance</strong> : un vrai pilote devrait la prévoir, ce qui donnerait un gain un peu plus faible.</li>
+          <li>L'hypothèse de base est un <strong>contrat indexé sur le prix spot</strong> : avec un tarif fixe, cet arbitrage ne rapporte rien.</li>
+          <li>Sur moins de 12 mois de données, l'économie annuelle suppose que le reste de l'année ressemble à la période chargée.</li>
+          <li>Le niveau de la batterie est découpé en paliers de 0,1 kWh : l'optimum est exact à cette précision près.</li>
+        </ul>
+        <p><a class="button-link" href="./">Essayer le simulateur dans l'application</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">OptiWatt — projet open source.</footer>
+  <script type="module" src="./src/algo.js"></script>
+</body>
+</html>

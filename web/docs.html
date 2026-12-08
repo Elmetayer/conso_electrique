@@ -12,6 +12,7 @@
     <nav>
       <a href="./">Application</a>
       <a href="docs.html" aria-current="page">Documentation</a>
+      <a href="algorithme.html">Algorithme batterie</a>
       <a href="https://github.com/Elmetayer/conso_electrique" rel="noopener">GitHub</a>
     </nav>
   </header>
@@ -163,7 +164,7 @@
       <p class="callout">Mise en service : créer un compte sur le portail RTE data, s'abonner aux API <em>Ecowatt</em> (v5) et <em>Balancing Energy</em>, et créer une application pour chacune afin d'obtenir un identifiant et un secret. Ecowatt : secrets GitHub <code>RTE_ECOWATT_ID</code> et <code>RTE_ECOWATT_SECRET</code>, puis lancer une première fois la tâche « Archive Ecowatt » à la main (onglet Actions). Déséquilibre : variables Railway <code>RTE_BALANCING_ID</code> et <code>RTE_BALANCING_SECRET</code>.</p>
 
       <h2 id="batterie">8. Simuler une batterie</h2>
-      <p>Le bloc repliable <strong>Simuler une batterie</strong> estime ce qu'aurait rapporté une batterie domestique pilotée sur le prix spot, avec un contrat dont le prix suit le marché day-ahead. Il faut que les prix de gros soient chargés (bloc « Prix de gros »).</p>
+      <p>Le bloc repliable <strong>Simuler une batterie</strong> estime ce qu'aurait rapporté une batterie domestique pilotée sur le prix spot, avec un contrat dont le prix suit le marché day-ahead. Il faut que les prix de gros soient chargés (bloc « Prix de gros »). Une <a href="algorithme.html">explication animée de l'algorithme</a> montre pas à pas comment il décide.</p>
       <h3>Paramètres</h3>
       <table>
         <tr><th>Paramètre</th><th>Rôle</th></tr>
