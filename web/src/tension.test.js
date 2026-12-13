@@ -62,6 +62,10 @@ describe('croisement avec la courbe de charge', () => {
     expect(s.tensionHours).toBe(1);
     expect(s.tensionCost).toBeCloseTo(1.5 * 0.4 + 0.5 * 0.1);
     expect(topTension(pts, 600).map((p) => p.v)).toEqual([3000, 1000]);
+    const rows = [{ v: 1, imb: -2000, p: 50 }, { v: 3, imb: -700, p: 300 }, { v: 2, imb: null, p: null }].map((r) => ({ ...r, eco: 2 }));
+    expect(topTension(rows, 600, 8, 'deficit').map((p) => p.v)).toEqual([1, 3, 2]); // déficit le plus fort d'abord, sans valeur en dernier
+    expect(topTension(rows, 600, 8, 'spot').map((p) => p.v)).toEqual([3, 1, 2]);
+    expect(topTension(rows, 600, 2, 'conso').map((p) => p.v)).toEqual([3, 2]);
   });
 });
 

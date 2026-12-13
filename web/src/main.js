@@ -12,6 +12,7 @@ const STORE_KEY = 'optiwatt.settings';
 const BATTERY_KEY = 'optiwatt.batterie'; // derniers paramètres du simulateur de batterie
 const BLOCKS_KEY = 'optiwatt.blocs'; // blocs repliés ou dépliés (heatmap, prix…), gardés sur l'appareil
 const OFFER_KEY = 'optiwatt.offre';
+const TENSION_SORT_KEY = 'optiwatt.tri-tension'; // classement du tableau des demi-heures en tension
 const THRESHOLD_KEY = 'optiwatt.seuil'; // seuil de déficit (MW) de la section Tension réseau // prix du kWh de l'offre, pour la comparaison au prix de gros
 const panels = [];
 const ENV_PROXY = import.meta.env.VITE_PROXY_URL ?? '';
@@ -171,6 +172,13 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
     for (const p of panels) p.syncThreshold(String(threshold()));
   });
   tensionWeekEl.addEventListener('change', () => renderTension(chartEl.clientWidth || 720));
+  const tensionSortEl = panelEl.querySelector('[data-tension-sort]');
+  tensionSortEl.value = store.get(TENSION_SORT_KEY, 'conso');
+  if (!tensionSortEl.value) tensionSortEl.value = 'conso';
+  tensionSortEl.addEventListener('change', () => {
+    store.set(TENSION_SORT_KEY, tensionSortEl.value);
+    if (state.tension) renderTension(chartEl.clientWidth || 720);
+  });
 
   async function loadTension() {
     const id = ++state.tensionLoadId;
@@ -180,17 +188,17 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
     if (state.demo) data = demoTension(points);
     else {
       const { debut, fin } = priceRange(points);
-      const key = `optiwatt.tension|${debut}|${fin}`;
+      const key = `optiwatt.tension2|${debut}|${fin}`; // v2 : avec le prix des écarts
       const cached = cache.get(key);
-      if (cached) data = { hours: new Map(cached.h), days: new Set(cached.d), imb: new Map(cached.i), step: cached.s };
+      if (cached) data = { hours: new Map(cached.h), days: new Set(cached.d), imb: new Map(cached.i), isp: new Map(cached.p ?? []), step: cached.s };
       else {
         const [eco, imb] = await Promise.allSettled([
           fetchEcowatt(monthsBetween(debut, fin)),
           fetchImbalance({ baseUrl: relayUrl(), debut, fin }),
         ]);
         for (const r of [eco, imb]) if (r.status === 'rejected') errors.push(r.reason.message);
-        data = { hours: eco.value?.hours ?? new Map(), days: eco.value?.days ?? new Set(), imb: imb.value?.imb ?? new Map(), step: imb.value?.step ?? 15 };
-        if (!errors.length) cache.set(key, { h: [...data.hours], d: [...data.days], i: [...data.imb], s: data.step });
+        data = { hours: eco.value?.hours ?? new Map(), days: eco.value?.days ?? new Set(), imb: imb.value?.imb ?? new Map(), isp: imb.value?.isp ?? new Map(), step: imb.value?.step ?? 15 };
+        if (!errors.length) cache.set(key, { h: [...data.hours], d: [...data.days], i: [...data.imb], p: [...data.isp], s: data.step });
       }
     }
     if (id !== state.tensionLoadId) return;
@@ -233,7 +241,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
     }
     const shown = long ? pointsIn(pts, windows[+tensionWeekEl.value || 0]) : pts;
     tensionChartEl.replaceChildren(tensionChart(shown, { width, threshold: thr, state: (pt) => tensionState(pt, thr) }));
-    renderTensionTable(topTension(pts, thr, 8), thr);
+    renderTensionTable(topTension(pts, thr, 8, tensionSortEl.value), thr);
   }
 
   function renderTensionTable(rows, thr) {
