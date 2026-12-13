@@ -13,7 +13,13 @@ python -m pytest               # tests
 
 Variables d'environnement : `ALLOWED_ORIGINS`, `CACHE_HOURS` (12), `CACHE_MAX_ENTRIES` (1000), `RATE_LIMIT` (30/h/IP),
 `ENTSOE_TOKEN` (token API ENTSO-E, active les prix de gros),
-`RTE_BALANCING_ID` / `RTE_BALANCING_SECRET` (application RTE Balancing Energy, active `/api/desequilibre`), `MARKET_RATE_LIMIT` (60 mois/h/IP), `PORT` (fourni par Railway).
+`RTE_BALANCING_ID` / `RTE_BALANCING_SECRET` (application RTE Balancing Energy, active `/api/desequilibre`), `MARKET_RATE_LIMIT` (60 mois/h/IP), `DESEQUILIBRE_CACHE_MIN` (10), `PORT` (fourni par Railway).
+
+`GET /api/desequilibre/dernier` renvoie la dernière valeur publiée par RTE, par exemple
+`{"heure":"2026-12-13T14:00","mw":-850.5,"age_min":32,…}` (MW, négatif = déficit). C'est la seule
+route ouverte aux appels sans en-tête `Origin` : elle sert l'écran AMOLED de home-center, qui
+l'interroge toutes les 15 minutes. Le relais ne redemande les dernières heures à RTE qu'au plus
+toutes les `DESEQUILIBRE_CACHE_MIN` minutes, quel que soit le nombre d'écrans.
 
 Déploiement Railway : New Project → Deploy from GitHub repo → `conso_electrique`,
 puis Settings → Root Directory = `server`, et Networking → Generate Domain.

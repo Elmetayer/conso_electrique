@@ -73,6 +73,16 @@ def fetch_month(month: str) -> list[list]:
     return parse_imbalance(payload)[0]
 
 
+def fetch_recent(hours: int = 6) -> list[list]:
+    """Déséquilibre des dernières heures (pour l'écran AMOLED, qui n'affiche que la dernière valeur)."""
+    t1 = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    try:
+        payload = client().get(PATH, {"start_date": iso_paris(t1 - timedelta(hours=hours)), "end_date": iso_paris(t1)})
+    except RteError as e:
+        raise MarketError(e.status, str(e)) from e
+    return parse_imbalance(payload)[0]
+
+
 def fetch_raw(day: str) -> dict:
     """Réponse brute d'une journée (calage du format)."""
     d = datetime.fromisoformat(day)
