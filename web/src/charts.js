@@ -358,6 +358,7 @@ export function tensionChart(points, { width = 720, threshold = 600, state } = {
     Créneau: slot,
     Ecowatt: (d) => (d.eco == null ? 'non archivé' : ECO_LABELS[d.eco]),
     Déséquilibre: (d) => (d.imb == null ? 'non publié' : `${fmtNum(d.imb, 0)} MW`),
+    'Prix des écarts': (d) => (d.isp == null ? 'non publié' : `${fmtNum(d.isp, 0)} €/MWh`),
     Puissance: (d) => `${fmtNum(d.kw, 2)} kW`,
   };
   const eco = Plot.plot({
