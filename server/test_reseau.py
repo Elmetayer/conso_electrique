@@ -2,7 +2,7 @@
 
 import json
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer
 
 import pytest
@@ -50,11 +50,13 @@ def test_fetch_month_borne_au_present(monkeypatch):
 @pytest.fixture()
 def server(monkeypatch):
     main._imbalance.clear()
+    main._live.clear()
     main._hits.clear()
     calls = []
     monkeypatch.setenv("RTE_BALANCING_ID", "id")
     monkeypatch.setenv("RTE_BALANCING_SECRET", "s")
     monkeypatch.setattr(reseau, "fetch_month", lambda m: calls.append(m) or [[f"{m}-19T18:00", -1250.4]])
+    monkeypatch.setattr(reseau, "fetch_recent", lambda: calls.append("recent") or [["2026-12-13T13:45", 420.0], ["2026-12-13T14:00", -850.5]])
     monkeypatch.setattr(reseau, "fetch_raw", lambda day: {"imbalance_data": [], "jour": day})
     srv = ThreadingHTTPServer(("127.0.0.1", 0), main.Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -78,3 +80,23 @@ def test_route_brute_et_erreurs(server, monkeypatch):
     assert get(base, "/api/desequilibre/brut?jour=hier", {"Origin": ORIGIN})[0] == 400
     monkeypatch.delenv("RTE_BALANCING_ID")
     assert get(base, "/api/desequilibre?debut=2026-11-01&fin=2026-11-02", {"Origin": ORIGIN})[0] == 503
+
+
+def test_dernier_sans_origin_et_cache(server):
+    base, calls = server
+    s1, h1, b1 = get(base, "/api/desequilibre/dernier")  # objet connecté : pas d'Origin
+    s2, h2, _ = get(base, "/api/desequilibre/dernier", {"Origin": ORIGIN})
+    body = json.loads(b1)
+    assert (s1, s2) == (200, 200) and (h1["X-OptiWatt-Cache"], h2["X-OptiWatt-Cache"]) == ("MISS", "HIT")
+    assert body["heure"] == "2026-12-13T14:00" and body["mw"] == -850.5 and calls == ["recent"]
+    assert get(base, "/api/desequilibre/dernier", {"Origin": "https://evil.example"})[0] == 403
+    assert get(base, "/api/desequilibre?debut=2026-11-01&fin=2026-11-02")[0] == 403  # les autres routes restent fermées
+
+
+def test_fetch_recent_six_heures(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(rte.RteClient, "get", lambda self, path, params=None: seen.update(**params) or PAYLOAD)
+    monkeypatch.setattr(reseau, "_client", rte.RteClient("id", "s"))
+    assert reseau.fetch_recent()[-1] == ["2026-11-19T18:30", 310.0]
+    t0, t1 = (datetime.fromisoformat(seen[k]) for k in ("start_date", "end_date"))
+    assert t1 - t0 == timedelta(hours=6)

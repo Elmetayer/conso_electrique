@@ -13,7 +13,10 @@ l'absence d'en-têtes CORS, tout en restant « bon citoyen » vis-à-vis du serv
 - une page de blocage (HTML Cloudflare) est convertie en erreur JSON explicite.
 
 Il sert le déséquilibre du système publié par RTE (GET /api/desequilibre?debut=&fin=,
-voir reseau.py), avec le même cache mensuel. Il sert aussi les prix day-ahead France (GET /api/prix_day_ahead?debut=&fin=),
+voir reseau.py), avec le même cache mensuel, et sa dernière valeur
+(GET /api/desequilibre/dernier, pour l'écran AMOLED de home-center) avec un cache de
+DESEQUILIBRE_CACHE_MIN minutes. Cette route est la seule ouverte aux appels sans en-tête
+Origin (objets connectés) : elle ne sert qu'une donnée publique de RTE. Il sert aussi les prix day-ahead France (GET /api/prix_day_ahead?debut=&fin=),
 lus sur la plateforme ENTSO-E avec le token ENTSOE_TOKEN (voir marche.py) :
 mis en cache par mois, 30 jours pour un mois terminé, 1 heure sinon.
 
@@ -33,7 +36,7 @@ from collections import OrderedDict
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 
 import marche
@@ -53,12 +56,14 @@ TYPES = {
 ENTSOE_TOKEN = os.environ.get("ENTSOE_TOKEN", "")
 MARKET_RATE_LIMIT = int(os.environ.get("MARKET_RATE_LIMIT", "60"))  # mois récupérés auprès d'ENTSO-E par heure et par IP
 MARKET_MAX_MONTHS = 37
+LIVE_MINUTES = float(os.environ.get("DESEQUILIBRE_CACHE_MIN", "10"))  # cache de /api/desequilibre/dernier
 PATH_RE = re.compile(r"^/api/([a-z_]+)$")
 
 _cache: OrderedDict[str, tuple[float, int, bytes]] = OrderedDict()  # ordre d'insertion = du plus ancien au plus récent
 _hits: dict[str, list[float]] = {}
 _prices: dict[str, tuple[float, list]] = {}  # mois 'AAAA-MM' -> (horodatage, points)
 _imbalance: dict[str, tuple[float, list]] = {}  # idem pour le déséquilibre RTE
+_live: dict[str, tuple[float, list]] = {}  # "recent" -> (horodatage, points des dernières heures)
 _lock = threading.Lock()
 
 
@@ -154,6 +159,22 @@ def get_imbalance(debut: date, fin: date, client: str, now: float | None = None)
     return get_monthly(_imbalance, reseau.fetch_month, "reseau:", debut, fin, client, now)
 
 
+def get_latest_imbalance(client: str, now: float | None = None) -> tuple[list | None, str]:
+    """Dernier point [heure de Paris, MW] du déséquilibre, rafraîchi au plus toutes les LIVE_MINUTES."""
+    now = now or time.time()
+    with _lock:
+        hit = _live.get("recent")
+    if hit and now - hit[0] < LIVE_MINUTES * 60:
+        points, origin = hit[1], "HIT"
+    else:
+        if not allow_request("reseau:" + client, now, MARKET_RATE_LIMIT):
+            raise marche.MarketError(429, "Limite de requêtes atteinte, réessayez plus tard")
+        points, origin = reseau.fetch_recent(), "MISS"
+        with _lock:
+            _live["recent"] = (now, points)
+    return (points[-1] if points else None), origin
+
+
 def parse_range(query: str) -> tuple[date, date]:
     q = parse_qs(query)
     try:
@@ -215,9 +236,13 @@ class Handler(BaseHTTPRequestHandler):
         if url.path in ("/", "/healthz"):
             return self._json(200, "OptiWatt relay OK")
 
+        if url.path == "/api/desequilibre/dernier" and not self.headers.get("Origin"):
+            return self._serve_latest_imbalance({})  # objet connecté (pas de navigateur, pas d'Origin)
         cors = self._cors()
         if cors is None:
             return self._json(403, "Origine non autorisée")
+        if url.path == "/api/desequilibre/dernier":
+            return self._serve_latest_imbalance(cors)
         if url.path == "/api/prix_day_ahead":
             return self._serve_prices(url.query, cors)
         if url.path in ("/api/desequilibre", "/api/desequilibre/brut"):
@@ -291,6 +316,22 @@ class Handler(BaseHTTPRequestHandler):
             "points": points,
         }
         self._send(200, json.dumps(body, separators=(",", ":")).encode(), cors, cache=origin)
+
+
+    def _serve_latest_imbalance(self, cors: dict[str, str]):
+        if not reseau.configured():
+            return self._json(503, "Le déséquilibre RTE n'est pas configuré sur ce relais (RTE_BALANCING_ID / RTE_BALANCING_SECRET)", cors)
+        client = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+        try:
+            point, origin = get_latest_imbalance(client)
+        except marche.MarketError as e:
+            return self._json(e.status, str(e), cors)
+        if point is None:
+            return self._json(404, "Aucune valeur de déséquilibre publiée ces 6 dernières heures", cors)
+        age = (marche.utc_to_paris(datetime.now(timezone.utc)) - datetime.fromisoformat(point[0])).total_seconds()
+        body = {"heure": point[0], "mw": point[1], "age_min": max(0, int(age // 60)), "unite": "MW",
+                "convention": "positif = système excédentaire, négatif = système déficitaire"}
+        self._send(200, json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode(), cors, cache=origin)
 
 
 def main():
