@@ -12,11 +12,11 @@ l'absence d'en-têtes CORS, tout en restant « bon citoyen » vis-à-vis du serv
 - limite de RATE_LIMIT requêtes amont par heure et par IP cliente ;
 - une page de blocage (HTML Cloudflare) est convertie en erreur JSON explicite.
 
-Il sert le déséquilibre du système publié par RTE (GET /api/desequilibre?debut=&fin=,
-voir reseau.py), avec le même cache mensuel, et sa dernière valeur
+Il sert le déséquilibre du système publié par RTE sur ENTSO-E, avec le prix de règlement
+des écarts (GET /api/desequilibre?debut=&fin=, voir reseau.py), avec le même cache mensuel, et sa dernière valeur
 (GET /api/desequilibre/dernier, pour l'écran AMOLED de home-center) avec un cache de
 DESEQUILIBRE_CACHE_MIN minutes. Cette route est la seule ouverte aux appels sans en-tête
-Origin (objets connectés) : elle ne sert qu'une donnée publique de RTE. Il sert aussi les prix day-ahead France (GET /api/prix_day_ahead?debut=&fin=),
+Origin (objets connectés) : elle ne sert qu'une donnée publique. Il sert aussi les prix day-ahead France (GET /api/prix_day_ahead?debut=&fin=),
 lus sur la plateforme ENTSO-E avec le token ENTSOE_TOKEN (voir marche.py) :
 mis en cache par mois, 30 jours pour un mois terminé, 1 heure sinon.
 
@@ -62,7 +62,7 @@ PATH_RE = re.compile(r"^/api/([a-z_]+)$")
 _cache: OrderedDict[str, tuple[float, int, bytes]] = OrderedDict()  # ordre d'insertion = du plus ancien au plus récent
 _hits: dict[str, list[float]] = {}
 _prices: dict[str, tuple[float, list]] = {}  # mois 'AAAA-MM' -> (horodatage, points)
-_imbalance: dict[str, tuple[float, list]] = {}  # idem pour le déséquilibre RTE
+_imbalance: dict[str, tuple[float, list]] = {}  # idem pour le déséquilibre (ENTSO-E)
 _live: dict[str, tuple[float, list]] = {}  # "recent" -> (horodatage, points des dernières heures)
 _lock = threading.Lock()
 
@@ -155,12 +155,12 @@ def get_prices(debut: date, fin: date, client: str, now: float | None = None) ->
 
 
 def get_imbalance(debut: date, fin: date, client: str, now: float | None = None) -> tuple[list, str]:
-    """Déséquilibre RTE sur [debut, fin[ (heure de Paris), via le cache mensuel."""
+    """Déséquilibre et prix des écarts sur [debut, fin[ (heure de Paris), via le cache mensuel."""
     return get_monthly(_imbalance, reseau.fetch_month, "reseau:", debut, fin, client, now)
 
 
 def get_latest_imbalance(client: str, now: float | None = None) -> tuple[list | None, str]:
-    """Dernier point [heure de Paris, MW] du déséquilibre, rafraîchi au plus toutes les LIVE_MINUTES."""
+    """Dernier point [heure de Paris, MW, prix d'écart] du déséquilibre, rafraîchi au plus toutes les LIVE_MINUTES."""
     now = now or time.time()
     with _lock:
         hit = _live.get("recent")
@@ -294,10 +294,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _serve_imbalance(self, path: str, query: str, cors: dict[str, str]):
         if not reseau.configured():
-            return self._json(503, "Le déséquilibre RTE n'est pas configuré sur ce relais (RTE_BALANCING_ID / RTE_BALANCING_SECRET)", cors)
+            return self._json(503, "Le déséquilibre n'est pas configuré sur ce relais (ENTSOE_TOKEN)", cors)
         client = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
         try:
-            if path.endswith("/brut"):  # réponse RTE brute d'une journée, pour caler la lecture
+            if path.endswith("/brut"):  # XML ENTSO-E brut d'une journée, pour vérifier la lecture
                 if not allow_request("reseau:" + client, limit=MARKET_RATE_LIMIT):
                     raise marche.MarketError(429, "Limite de requêtes atteinte, réessayez plus tard")
                 day = date.fromisoformat(parse_qs(query).get("jour", [""])[0]).isoformat()
@@ -309,7 +309,9 @@ class Handler(BaseHTTPRequestHandler):
         except marche.MarketError as e:
             return self._json(e.status, str(e), cors)
         body = {
-            "source": "RTE - Balancing Energy (imbalance_data)",
+            "source": "ENTSO-E Transparency Platform (RTE) : Total Imbalance Volumes 17.1.H et Imbalance Prices 17.1.G",
+            "zone": "FR",
+            "colonnes": ["heure", "déséquilibre (MW)", "prix de règlement des écarts (EUR/MWh)"],
             "unite": "MW",
             "convention": "positif = système excédentaire, négatif = système déficitaire",
             "horodatage": "début d'intervalle, heure de Paris",
@@ -320,16 +322,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def _serve_latest_imbalance(self, cors: dict[str, str]):
         if not reseau.configured():
-            return self._json(503, "Le déséquilibre RTE n'est pas configuré sur ce relais (RTE_BALANCING_ID / RTE_BALANCING_SECRET)", cors)
+            return self._json(503, "Le déséquilibre n'est pas configuré sur ce relais (ENTSOE_TOKEN)", cors)
         client = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
         try:
             point, origin = get_latest_imbalance(client)
         except marche.MarketError as e:
             return self._json(e.status, str(e), cors)
         if point is None:
-            return self._json(404, "Aucune valeur de déséquilibre publiée ces 6 dernières heures", cors)
+            return self._json(404, "Aucune valeur de déséquilibre publiée ces 24 dernières heures", cors)
         age = (marche.utc_to_paris(datetime.now(timezone.utc)) - datetime.fromisoformat(point[0])).total_seconds()
-        body = {"heure": point[0], "mw": point[1], "age_min": max(0, int(age // 60)), "unite": "MW",
+        body = {"heure": point[0], "mw": point[1], "prix_ecart": point[2] if len(point) > 2 else None, "age_min": max(0, int(age // 60)), "unite": "MW",
                 "convention": "positif = système excédentaire, négatif = système déficitaire"}
         self._send(200, json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode(), cors, cache=origin)
 
@@ -338,7 +340,7 @@ def main():
     port = int(os.environ.get("PORT", "8787"))
     print(f"OptiWatt relay sur le port {port} — origines autorisées : {', '.join(sorted(ALLOWED_ORIGINS))}"
           f" — prix ENTSO-E : {'activés' if ENTSOE_TOKEN else 'non configurés'}"
-          f" — déséquilibre RTE : {'activé' if reseau.configured() else 'non configuré'}", flush=True)
+          f" — déséquilibre (ENTSO-E) : {'activé' if reseau.configured() else 'non configuré'}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
 
 

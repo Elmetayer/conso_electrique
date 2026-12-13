@@ -155,7 +155,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
     for (const p of panels) p.syncOffer(offerEl.value);
   });
 
-  // ---------- Tension réseau (Ecowatt archivé + déséquilibre RTE) ----------
+  // ---------- Tension réseau (Ecowatt archivé + déséquilibre et prix des écarts via ENTSO-E) ----------
   const tensionEl = panelEl.querySelector('[data-tension]');
   const tensionNoteEl = panelEl.querySelector('[data-tension-note]');
   const tensionKpisEl = panelEl.querySelector('[data-tension-kpis]');
@@ -243,7 +243,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
     }
     const step = stepMinutes(state.points);
     const table = document.createElement('table');
-    table.innerHTML = '<thead><tr><th>Créneau</th><th>Signal RTE</th><th class="num">Déséquilibre</th><th class="num">Ta conso</th><th class="num">Prix spot</th></tr></thead><tbody></tbody>';
+    table.innerHTML = '<thead><tr><th>Créneau</th><th>Signal RTE</th><th class="num">Déséquilibre</th><th class="num">Ta conso</th><th class="num">Prix spot</th><th class="num">Prix des écarts</th></tr></thead><tbody></tbody>';
     const body = table.querySelector('tbody');
     for (const pt of rows) {
       const s = new Date(pt.t.getTime() - step * 60_000);
@@ -258,6 +258,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
         pt.imb == null ? '—' : `${fmt(pt.imb)} MW`,
         `${fmt((pt.v * step) / 60 / 1000, 2)} kWh`,
         pt.p == null ? '—' : `${fmt(pt.p)} €/MWh`,
+        pt.isp == null ? '—' : `${fmt(pt.isp)} €/MWh`,
       ];
       cells.forEach((text, i) => {
         const td = document.createElement('td');

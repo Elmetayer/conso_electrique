@@ -46,6 +46,13 @@ describe('croisement avec la courbe de charge', () => {
     expect(tensionState({ eco: 1, imb: -800 }, 900)).toBe('ok');
   });
 
+  it('prix des écarts (3e colonne du relais), moyenné sur la mesure', () => {
+    const r = parseImbalance({ points: [['2026-11-19T18:00', -900, 210], ['2026-11-19T18:15', -700, 190], ['2026-11-19T18:30', 200, null], ['2026-11-19T18:45', 100]] });
+    expect([...r.isp.values()]).toEqual([210, 190]);
+    const withIsp = attachTension([{ t: T('2026-11-19 18:30'), v: 1 }, { t: T('2026-11-19 19:00'), v: 1 }], { ...eco, ...r });
+    expect(withIsp.map((p) => [p.imb, p.isp])).toEqual([[-800, 200], [150, null]]);
+  });
+
   it('indicateurs et classement', () => {
     const s = summarizeTension(pts, 600);
     expect(s.ecoDays).toBe(1);

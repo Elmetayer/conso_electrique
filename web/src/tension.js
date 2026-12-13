@@ -3,7 +3,8 @@
 // - Ecowatt (signal par heure : 0 et 1 = vert, 2 = orange, 3 = rouge). RTE ne publie pas son
 //   historique : une tâche GitHub Actions l'archive dans la branche « donnees » du dépôt
 //   (ecowatt/AAAA-MM.json), lue directement ici. Les jours non archivés valent null.
-// - Déséquilibre du système (MW, + excédent / − déficit), lu à la demande par le relais.
+// - Déséquilibre du système (MW, + excédent / − déficit) et prix de règlement des écarts (€/MWh),
+//   publiés par RTE sur la plateforme ENTSO-E et lus à la demande par le relais.
 //
 // Conventions (cf. data.js) : heures murales stockées en UTC dans des Date ; mesures Linky
 // horodatées en FIN d'intervalle, signaux RTE en DÉBUT d'intervalle.
@@ -49,25 +50,28 @@ export function parseEcowatt(files) {
   return { hours, days };
 }
 
-/** Réponse du relais -> { imb: Map(ms début -> MW), step: minutes }. */
+/** Réponse du relais -> { imb: Map(ms début -> MW), isp: Map(ms début -> €/MWh), step: minutes }. */
 export function parseImbalance(json) {
   const imb = new Map();
-  for (const [ts, mw] of json?.points ?? []) {
+  const isp = new Map();
+  for (const [ts, mw, price] of json?.points ?? []) {
     const t = parseTimestamp(ts);
     if (t && Number.isFinite(mw)) imb.set(t.getTime(), mw);
+    if (t && Number.isFinite(price)) isp.set(t.getTime(), price);
   }
   const keys = [...imb.keys()].sort((a, b) => a - b);
   let step = 30;
   for (let i = 1; i < keys.length; i++) step = Math.min(step, (keys[i] - keys[i - 1]) / 60_000);
-  return { imb, step: Math.max(5, step) };
+  return { imb, isp, step: Math.max(5, step) };
 }
 
 /**
  * Ajoute à chaque mesure :
  * - eco : pire signal Ecowatt des heures couvertes, null si le jour n'est pas archivé ;
- * - imb : déséquilibre moyen (MW) sur l'intervalle, null s'il manque.
+ * - imb : déséquilibre moyen (MW) sur l'intervalle, null s'il manque ;
+ * - isp : prix de règlement des écarts moyen (€/MWh) sur l'intervalle, null s'il manque.
  */
-export function attachTension(points, { hours = new Map(), imb = new Map(), step: imbStep = 15 } = {}) {
+export function attachTension(points, { hours = new Map(), imb = new Map(), isp = new Map(), step: imbStep = 15 } = {}) {
   const step = stepMinutes(points);
   const sub = imbStep * 60_000;
   return points.map((pt) => {
@@ -79,14 +83,19 @@ export function attachTension(points, { hours = new Map(), imb = new Map(), step
       if (v === undefined) { eco = null; break; }
       eco = Math.max(eco, v);
     }
-    let sum = 0; let n = 0;
-    for (let s = Math.floor(start / sub) * sub; s < end; s += sub) {
-      const v = imb.get(s);
-      if (v === undefined) { n = 0; break; }
-      sum += v; n += 1;
-    }
-    return { ...pt, eco, imb: n ? sum / n : null };
+    return { ...pt, eco, imb: meanOver(imb, start, end, sub), isp: meanOver(isp, start, end, sub) };
   });
+}
+
+/** Moyenne des valeurs de `map` (pas de `sub` ms) sur [start, end[, null s'il en manque une. */
+function meanOver(map, start, end, sub) {
+  let sum = 0; let n = 0;
+  for (let s = Math.floor(start / sub) * sub; s < end; s += sub) {
+    const v = map.get(s);
+    if (v === undefined) return null;
+    sum += v; n += 1;
+  }
+  return n ? sum / n : null;
 }
 
 /** 'eco' (Ecowatt orange ou rouge), 'deficit' (déficit au-delà du seuil) ou 'ok'. */
@@ -143,7 +152,7 @@ export async function fetchEcowatt(months, base = ECOWATT_BASE) {
   return parseEcowatt(files.filter(Boolean));
 }
 
-/** Récupère le déséquilibre RTE auprès du relais. */
+/** Récupère le déséquilibre et le prix des écarts auprès du relais (source ENTSO-E). */
 export async function fetchImbalance({ baseUrl, debut, fin }) {
   if (!baseUrl) throw new Error("Déséquilibre : aucune URL de relais n'est configurée.");
   const url = `${baseUrl.replace(/\/+$/, '')}/api/desequilibre?${new URLSearchParams({ debut, fin })}`;
@@ -158,8 +167,8 @@ export async function fetchImbalance({ baseUrl, debut, fin }) {
 
 /** Signaux fictifs pour les données d'exemple : Ecowatt archivé sur les 60 derniers jours. */
 export function demoTension(points) {
-  const hours = new Map(); const days = new Set(); const imb = new Map();
-  if (!points.length) return { hours, days, imb, step: 15 };
+  const hours = new Map(); const days = new Set(); const imb = new Map(); const isp = new Map();
+  if (!points.length) return { hours, days, imb, isp, step: 15 };
   let s = 11;
   const rand = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
   const first = Math.floor((points[0].t.getTime() - 60_000) / DAY) * DAY;
@@ -186,8 +195,10 @@ export function demoTension(points) {
       const h = q / 4;
       level = 0.85 * level + 280 * (rand() - 0.5) * 2;
       const dip = tense && ((h >= 8 && h < 10) || (h >= 17 && h < 21)) ? -(red ? 1400 : 800) : 0;
-      imb.set(d + q * 15 * 60_000, Math.round(level + dip));
+      const mw = Math.round(level + dip);
+      imb.set(d + q * 15 * 60_000, mw);
+      isp.set(d + q * 15 * 60_000, Math.round(90 - mw * 0.09 + 20 * (rand() - 0.5)));
     }
   }
-  return { hours, days, imb, step: 15 };
+  return { hours, days, imb, isp, step: 15 };
 }

@@ -144,7 +144,7 @@
       <p>Le bloc repliable <strong>Tension réseau</strong> croise votre courbe de charge avec deux signaux publiés par RTE :</p>
       <ul>
         <li><strong>Ecowatt</strong> : un signal par heure. Vert (0 ou 1, 0 quand la production est en plus largement décarbonée), orange (2, système tendu), rouge (3, système très tendu).</li>
-        <li><strong>Déséquilibre du système</strong> : écart entre production et consommation sur le réseau, en MW. Positif quand le système est excédentaire, négatif quand il est déficitaire.</li>
+        <li><strong>Déséquilibre du système</strong> : écart entre production et consommation sur le réseau, en MW (moyenne sur chaque quart d'heure). Positif quand le système est excédentaire, négatif quand il est déficitaire. Il est accompagné du <strong>prix de règlement des écarts</strong> (€/MWh), le prix auquel RTE facture ou rémunère les écarts des responsables d'équilibre sur ce quart d'heure.</li>
       </ul>
       <p>Une demi-heure est <strong>en tension</strong> si Ecowatt est orange ou rouge, ou si le déficit dépasse le <strong>seuil</strong> réglable dans le bloc (600 MW par défaut, gardé sur l'appareil). Le bloc affiche :</p>
       <table>
@@ -154,14 +154,14 @@
         <tr><td>Heures de tension</td><td>Durée cumulée des demi-heures en tension.</td></tr>
         <tr><td>Coût spot de ces heures</td><td>Valorisation au prix de gros de l'énergie consommée en tension, et sa part dans la valorisation totale.</td></tr>
       </table>
-      <p>Viennent ensuite une chronologie à trois bandes (Ecowatt, déséquilibre avec le seuil en pointillés, votre conso colorée pendant les tensions), avec le même sélecteur de semaine que la chronologie des prix, et le tableau des demi-heures en tension où vous avez le plus consommé.</p>
+      <p>Viennent ensuite une chronologie à trois bandes (Ecowatt, déséquilibre avec le seuil en pointillés, votre conso colorée pendant les tensions ; l'infobulle donne aussi le prix des écarts), avec le même sélecteur de semaine que la chronologie des prix, et le tableau des demi-heures en tension où vous avez le plus consommé, avec le prix spot et le prix des écarts.</p>
       <h3>D'où viennent les données</h3>
       <ul>
         <li><strong>Ecowatt n'a pas d'historique public</strong> : RTE ne publie que le signal du jour et des jours suivants. Une tâche GitHub Actions (<code>.github/workflows/ecowatt.yml</code>) l'archive deux fois par jour dans des fichiers mensuels <code>ecowatt/AAAA-MM.json</code> de la branche <code>donnees</code> du dépôt. L'application les lit directement sur <code>raw.githubusercontent.com</code>, sans redéploiement. Les jours antérieurs à la mise en service de l'archive apparaissent en gris (« non archivé ») et ne comptent pas dans les indicateurs Ecowatt.</li>
-        <li><strong>Le déséquilibre</strong> vient de l'API « Balancing Energy » de RTE (ressource <code>imbalance_data</code>), lue à la demande par le relais avec un cache par mois (voir <a href="#relais">§ 11</a>).</li>
+        <li><strong>Le déséquilibre et le prix des écarts</strong> sont publiés par RTE sur la plateforme de transparence ENTSO-E (« Total Imbalance Volumes », article 17.1.H, et « Imbalance Prices », article 17.1.G). Le relais les lit à la demande avec le même token que les prix de gros, et les garde en cache par mois (voir <a href="#relais">§ 11</a>).</li>
         <li>Les données d'exemple utilisent des signaux fictifs.</li>
       </ul>
-      <p class="callout">Mise en service : créer un compte sur le portail RTE data, s'abonner aux API <em>Ecowatt</em> (v5) et <em>Balancing Energy</em>, et créer une application pour chacune afin d'obtenir un identifiant et un secret. Ecowatt : secrets GitHub <code>RTE_ECOWATT_ID</code> et <code>RTE_ECOWATT_SECRET</code>, puis lancer une première fois la tâche « Archive Ecowatt » à la main (onglet Actions). Déséquilibre : variables Railway <code>RTE_BALANCING_ID</code> et <code>RTE_BALANCING_SECRET</code>.</p>
+      <p class="callout">Mise en service : créer un compte sur le portail RTE data, s'abonner à l'API <em>Ecowatt</em> (v5) et créer une application pour obtenir un identifiant et un secret. Ecowatt : secrets GitHub <code>RTE_ECOWATT_ID</code> et <code>RTE_ECOWATT_SECRET</code>, puis lancer une première fois la tâche « Archive Ecowatt » à la main (onglet Actions). Le déséquilibre ne demande rien de plus que le token ENTSO-E des prix de gros.</p>
 
       <h2 id="batterie">8. Simuler une batterie</h2>
       <p>Le bloc repliable <strong>Simuler une batterie</strong> estime ce qu'aurait rapporté une batterie domestique pilotée sur le prix spot, avec un contrat dont le prix suit le marché day-ahead. Il faut que les prix de gros soient chargés (bloc « Prix de gros »). Une <a href="algorithme.html">explication animée de l'algorithme</a> montre pas à pas comment il décide.</p>
@@ -251,9 +251,9 @@
       <p>La réponse contient des triplets <code>[heure de Paris de début du quart d'heure, prix en €/MWh, consommation France en MW]</code> ; la consommation vaut <code>null</code> quand ENTSO-E ne l'a pas encore publiée (par exemple pour le lendemain, dont le prix est déjà connu). Sans token configuré, la route répond <code>503</code> et l'application affiche les heatmaps de puissance comme avant.</p>
       <p class="callout">Obtenir un token ENTSO-E : créer un compte sur <a href="https://transparency.entsoe.eu" rel="noopener">transparency.entsoe.eu</a>, écrire à <code>transparency@entsoe.eu</code> avec l'objet « Restful API access » en indiquant l'e-mail du compte, puis générer le token dans <em>My Account Settings</em> une fois l'accès accordé.</p>
 
-      <h3>Déséquilibre du système (RTE)</h3>
-      <p>Le relais sert aussi <code>GET /api/desequilibre?debut=AAAA-MM-JJ&amp;fin=AAAA-MM-JJ</code> : couples <code>[heure de Paris de début d'intervalle, MW]</code> (positif = excédent, négatif = déficit), lus sur l'API RTE « Balancing Energy » avec les identifiants <code>RTE_BALANCING_ID</code> / <code>RTE_BALANCING_SECRET</code>, et mis en cache par mois comme les prix. Sans identifiants, la route répond <code>503</code> et le bloc Tension réseau n'affiche qu'Ecowatt.</p>
-      <p><code>GET /api/desequilibre/brut?jour=AAAA-MM-JJ</code> renvoie la réponse RTE brute d'une journée : elle sert à vérifier le champ lu (le format exact de <code>imbalance_data</code> doit être confirmé sur une vraie réponse).</p>
+      <h3>Déséquilibre du système (RTE, via ENTSO-E)</h3>
+      <p>Le relais sert aussi <code>GET /api/desequilibre?debut=AAAA-MM-JJ&amp;fin=AAAA-MM-JJ</code> : triplets <code>[heure de Paris de début du quart d'heure, MW, prix des écarts en €/MWh]</code>. Le volume d'écart publié en MWh par quart d'heure est converti en puissance moyenne (× 4) ; il est positif en excédent (sens <code>A01</code>) et négatif en déficit (sens <code>A02</code>). S'il y a deux prix des écarts (catégories excédent et déficit), le relais garde celui du sens du déséquilibre ; le prix vaut <code>null</code> s'il n'est pas encore publié. Les deux séries sont lues sur ENTSO-E avec <code>ENTSOE_TOKEN</code> et mises en cache par mois comme les prix. Sans token, la route répond <code>503</code> et le bloc Tension réseau n'affiche qu'Ecowatt.</p>
+      <p><code>GET /api/desequilibre/brut?jour=AAAA-MM-JJ</code> renvoie le XML ENTSO-E brut d'une journée (volumes et prix) : il sert à vérifier ces conventions sur une vraie réponse.</p>
 
       <h3>Réglages</h3>
       <table>
@@ -262,8 +262,7 @@
         <tr><td><code>CACHE_HOURS</code></td><td><code>12</code></td><td>Durée de conservation d'une réponse, en heures.</td></tr>
         <tr><td><code>CACHE_MAX_ENTRIES</code></td><td><code>1000</code></td><td>Nombre maximal de réponses gardées en cache (environ 15 Ko chacune). Les plus anciennes sont supprimées au-delà.</td></tr>
         <tr><td><code>RATE_LIMIT</code></td><td><code>30</code></td><td>Nombre maximal d'appels à conso.boris.sh par IP et par heure glissante.</td></tr>
-        <tr><td><code>ENTSOE_TOKEN</code></td><td>(vide)</td><td>Token de l'API ENTSO-E. Active les prix de gros. À garder secret : ne le mettez que dans les variables Railway.</td></tr>
-        <tr><td><code>RTE_BALANCING_ID</code>, <code>RTE_BALANCING_SECRET</code></td><td>(vides)</td><td>Identifiant et secret de l'application RTE abonnée à Balancing Energy. Activent le déséquilibre du système.</td></tr>
+        <tr><td><code>ENTSOE_TOKEN</code></td><td>(vide)</td><td>Token de l'API ENTSO-E. Active les prix de gros et le déséquilibre du système. À garder secret : ne le mettez que dans les variables Railway.</td></tr>
         <tr><td><code>MARKET_RATE_LIMIT</code></td><td><code>60</code></td><td>Nombre maximal de mois de prix demandés à ENTSO-E par IP et par heure glissante (les mois en cache ne comptent pas).</td></tr>
         <tr><td><code>PORT</code></td><td>fourni par Railway</td><td>Port d'écoute (<code>8787</code> en local).</td></tr>
       </table>
