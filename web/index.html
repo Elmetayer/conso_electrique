@@ -132,7 +132,16 @@
             <span><i style="background:#d6d3d1"></i>conso hors tension</span><span><i style="background:#f59e0b"></i>conso en déficit</span><span><i style="background:#b91c1c"></i>conso en Ecowatt orange / rouge</span>
           </div>
           <div class="chart" data-tension-chart></div>
-          <h3>Tes plus grosses demi-heures en tension</h3>
+          <div class="market-head">
+            <h3>Demi-heures en tension : les 8 premières</h3>
+            <div class="inline-controls">
+              <label class="inline">Classées par <select data-tension-sort>
+                <option value="conso">ta consommation (la plus forte)</option>
+                <option value="deficit">déficit du réseau RTE (le plus fort)</option>
+                <option value="spot">prix spot (le plus cher)</option>
+              </select></label>
+            </div>
+          </div>
           <div class="table-wrap" data-tension-table></div>
         </details>
         <details class="block battery" data-block="batterie" data-battery open hidden>
@@ -308,7 +317,16 @@
             <span><i style="background:#d6d3d1"></i>conso hors tension</span><span><i style="background:#f59e0b"></i>conso en déficit</span><span><i style="background:#b91c1c"></i>conso en Ecowatt orange / rouge</span>
           </div>
           <div class="chart" data-tension-chart></div>
-          <h3>Tes plus grosses demi-heures en tension</h3>
+          <div class="market-head">
+            <h3>Demi-heures en tension : les 8 premières</h3>
+            <div class="inline-controls">
+              <label class="inline">Classées par <select data-tension-sort>
+                <option value="conso">ta consommation (la plus forte)</option>
+                <option value="deficit">déficit du réseau RTE (le plus fort)</option>
+                <option value="spot">prix spot (le plus cher)</option>
+              </select></label>
+            </div>
+          </div>
           <div class="table-wrap" data-tension-table></div>
         </details>
         <details class="block battery" data-block="batterie" data-battery open hidden>

@@ -134,9 +134,18 @@ export function summarizeTension(points, threshold = DEFAULT_THRESHOLD) {
   };
 }
 
-/** Les `n` mesures en tension où tu as le plus consommé. */
-export function topTension(points, threshold = DEFAULT_THRESHOLD, n = 8) {
-  return points.filter((pt) => tensionState(pt, threshold) !== 'ok').sort((a, b) => b.v - a.v).slice(0, n);
+/** Critères de classement du tableau des demi-heures en tension. Valeur absente : en dernier. */
+export const TENSION_SORTS = {
+  conso: (pt) => pt.v, // ta consommation, la plus forte d'abord
+  deficit: (pt) => (pt.imb == null ? null : -pt.imb), // déficit du réseau, le plus fort d'abord
+  spot: (pt) => pt.p, // prix spot, le plus cher d'abord
+};
+
+/** Les `n` mesures en tension, classées selon `sort` ('conso', 'deficit' ou 'spot'). */
+export function topTension(points, threshold = DEFAULT_THRESHOLD, n = 8, sort = 'conso') {
+  const key = TENSION_SORTS[sort] ?? TENSION_SORTS.conso;
+  const val = (pt) => { const v = key(pt); return v == null || !Number.isFinite(v) ? -Infinity : v; };
+  return points.filter((pt) => tensionState(pt, threshold) !== 'ok').sort((a, b) => val(b) - val(a) || b.v - a.v).slice(0, n);
 }
 
 /** Récupère l'archive Ecowatt (fichiers mensuels) ; un mois absent n'est pas une erreur. */
