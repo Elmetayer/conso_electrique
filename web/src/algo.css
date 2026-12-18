@@ -123,3 +123,28 @@ table.mini tr.total td { font-weight: 700; border-bottom: none; }
   .grow, .grow-down, .dp .cell.pop rect, .bisect-log div { animation: none; }
   * { transition: none !important; }
 }
+
+/* étape 3 : légende des traits, cases visées, détail des calculs */
+.dp .cell.current rect { stroke: #3b82f6; stroke-width: 2; }
+.dp .cell.target rect { stroke: var(--muted); stroke-dasharray: 3 3; stroke-width: 1.5; }
+.dp .cell.target-best rect { stroke: #3b82f6; stroke-width: 2.5; }
+.dp-legend .ln, .dp-detail .ln { display: inline-block; width: 22px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 2px dashed var(--muted); }
+.dp-legend .ln.best, .dp-detail .ln.best { border-top: 3px solid #3b82f6; }
+.dp-legend .ln.ko { border-top-color: var(--error); opacity: 0.6; }
+.dp-legend .ln.path { border-top: 3px solid var(--accent); }
+.dp-detail .ln.none { border-top-color: transparent; }
+.dp-detail { margin-top: 10px; font-size: 0.85rem; }
+.dp-detail .detail-head { margin: 0 0 6px; }
+.dp-detail .table-scroll { overflow-x: auto; }
+.dp-detail table { border-collapse: collapse; width: 100%; }
+.dp-detail th, .dp-detail td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.dp-detail th { font-weight: 600; color: var(--muted); font-size: 0.8rem; white-space: normal; }
+.dp-detail tr.best td { background: color-mix(in srgb, #3b82f6 10%, var(--surface)); }
+.dp-detail tr.ko td { color: var(--muted); white-space: normal; }
+.dp-detail tr.active td { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.dp-detail tfoot td { font-weight: 600; border-top: 2px solid var(--line); }
+.dp-detail .pos { color: #15803d; }
+.dp-detail .neg { color: var(--error); }
+.dp .axis.head { font-weight: 600; }
+.dp .axis.load { fill: var(--ink); }
+.dp .dec { font-size: 9.5px; }

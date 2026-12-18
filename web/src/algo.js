@@ -137,18 +137,29 @@ function costWidget() {
 // ---------------------------------------------------------------- étape 3 : la grille de programmation dynamique
 function dpWidget() {
   const host = $('[data-dp-grid]'); const caption = $('[data-dp-caption]'); const count = $('[data-dp-count]');
-  const W = 720; const x0 = 70; const cw = (W - x0 - 10) / (T + 1); const y0 = 52; const rh = 50;
-  const H = y0 + rh * TOY.levels + 30;
-  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'viz dp', role: 'img', 'aria-label': 'Tableau temps × niveau de batterie' }, host);
+  const W = 900; const x0 = 122; const cw = (W - x0 - 6) / (T + 1); const y0 = 92; const rh = 50;
+  const H = y0 + rh * TOY.levels + 12;
+  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'viz dp', role: 'img', 'aria-label': 'Tableau : heure de la journée en colonnes, énergie stockée dans la batterie en lignes' }, host);
   const cx = (t) => x0 + t * cw + cw / 2;
   const cy = (lv) => y0 + (TOY.levels - 1 - lv) * rh + rh / 2;
-  // en-têtes : heures et prix
+  // en-têtes : heure, prix spot et consommation de chaque créneau
+  svg('text', { x: x0 - 8, y: 16, class: 'axis end head' }, s, 'créneau');
+  svg('text', { x: x0 - 8, y: 34, class: 'axis end head' }, s, 'prix spot (€/MWh)');
+  svg('text', { x: x0 - 8, y: 52, class: 'axis end head' }, s, 'ta conso (kWh)');
   for (let t = 0; t <= T; t++) {
-    svg('text', { x: cx(t), y: 18, class: 'axis' }, s, t < T ? TOY.hours[t] : 'fin');
-    if (t < T) svg('text', { x: cx(t), y: 36, class: 'axis price' + (TOY.price[t] >= 110 ? ' hot' : '') }, s, `${TOY.price[t]} €`);
+    svg('text', { x: cx(t), y: 16, class: 'axis' }, s, t < T ? TOY.hours[t] : 'fin');
+    if (t < T) {
+      svg('text', { x: cx(t), y: 34, class: 'axis price' + (TOY.price[t] >= 110 ? ' hot' : '') }, s, String(TOY.price[t]));
+      svg('text', { x: cx(t), y: 52, class: 'axis load' }, s, fmt(TOY.load[t]));
+    }
   }
-  for (let lv = 0; lv < TOY.levels; lv++) svg('text', { x: x0 - 8, y: cy(lv) + 4, class: 'axis end' }, s, `${fmt(lv * TOY.dq)} kWh`);
-  svg('text', { x: 6, y: y0 - 6, class: 'axis start' }, s, 'niveau');
+  svg('line', { x1: 6, x2: W - 6, y1: 60, y2: 60, class: 'grid' }, s);
+  svg('text', { x: 6, y: 78, class: 'axis start head' }, s, 'énergie stockée');
+  svg('text', { x: x0 + 4, y: 78, class: 'axis start' }, s, '↓ dans chaque case : coût minimal (centimes) d\'ici la fin de la journée, puis la meilleure décision');
+  for (let lv = 0; lv < TOY.levels; lv++) {
+    const tag = lv === TOY.levels - 1 ? ' (pleine)' : lv === 0 ? ' (vide)' : '';
+    svg('text', { x: x0 - 8, y: cy(lv) + 4, class: 'axis end' }, s, `${fmt(lv * TOY.dq)} kWh${tag}`);
+  }
   const links = svg('g', {}, s);
   const pathG = svg('g', {}, s);
   const cells = [];
@@ -162,36 +173,94 @@ function dpWidget() {
       cells[t][lv] = { g, val, dec };
     }
   }
-  const arrowOf = (d) => (d > 0 ? `↗ +${fmt(d * TOY.dq)}` : d < 0 ? `↘ −${fmt(-d * TOY.dq)}` : '→ repos');
+  const arrowOf = (d) => (d > 0 ? `↗ charge ${fmt(d * TOY.dq)}` : d < 0 ? `↘ décharge ${fmt(-d * TOY.dq)}` : '→ repos');
   const order = [];
   for (let t = T - 1; t >= 0; t--) for (let lv = TOY.levels - 1; lv >= 0; lv--) order.push([t, lv]);
   let k = 0; let running = false; let forwardDone = false;
 
+  const detail = $('[data-dp-detail]');
+  const kwh = (x) => `${fmt(x)} kWh`;
+  const decisionOf = (d) => (d > 0 ? `charger ${kwh(d * TOY.dq)}` : d < 0 ? `décharger ${kwh(-d * TOY.dq)}` : 'repos');
+  const clearTargets = () => { for (const col of cells) for (const c of col) c.g.classList.remove('target', 'target-best', 'current'); };
+
+  /** Toutes les décisions envisagées pour la case (t, lv), avec leur coût détaillé. */
+  const candidates = (t, lv) => {
+    const out = [];
+    for (let d = TOY.maxSteps; d >= -TOY.maxSteps; d--) {
+      const l2 = lv + d; const net = TOY.load[t] + d * TOY.dq;
+      const row = { d, l2, net };
+      if (l2 < 0) row.why = `batterie à ${kwh(lv * TOY.dq)} seulement : on ne peut pas en retirer ${kwh(-d * TOY.dq)}`;
+      else if (l2 >= TOY.levels) row.why = `la batterie dépasserait sa capacité de ${kwh((TOY.levels - 1) * TOY.dq)}`;
+      else if (net < -1e-9) row.why = `la batterie fournirait ${kwh(-d * TOY.dq)} pour ${kwh(TOY.load[t])} consommés : il faudrait réinjecter ${kwh(-net)}`;
+      else { row.slot = centsOf(net, TOY.price[t]); row.next = SOL.V[t + 1][l2]; row.total = row.slot + row.next; }
+      out.push(row);
+    }
+    return out;
+  };
+
+  const netFormula = (d, t) => {
+    const l = fmt(TOY.load[t]);
+    if (d > 0) return `${l} + ${fmt(d * TOY.dq)}`;
+    if (d < 0) return `${l} − ${fmt(-d * TOY.dq)}`;
+    return l;
+  };
+
+  const renderDetail = (t, lv) => {
+    const p = TOY.price[t]; const best = SOL.best[t][lv];
+    const rows = candidates(t, lv).map((r) => {
+      if (r.why) return `<tr class="ko"><td><b class="ln none"></b>${decisionOf(r.d)}</td><td colspan="4">impossible : ${r.why}</td></tr>`;
+      const isBest = r.d === best; const fail = r.d < 0 && r.net < -1e-9;
+      return `<tr class="${isBest ? 'best' : ''}${fail ? ' ko' : ''}"><td><b class="ln ${isBest ? 'best' : 'cand'}"></b>${decisionOf(r.d)}</td>`
+        + `<td>${netFormula(r.d, t)} = <strong>${fmt(r.net)}</strong> kWh</td>`
+        + `<td>${fmt(r.net)} × ${fmt(p / 10)} c = <strong>${fmt(r.slot)} c</strong></td>`
+        + `<td>case ${TOY.hours[t + 1] ?? 'fin'}, ${kwh(r.l2 * TOY.dq)} : <strong>${fmt(r.next)} c</strong></td>`
+        + `<td><strong>${fmt(r.total)} c</strong>${isBest ? ' ✓' : ''}</td></tr>`;
+    }).join('');
+    const nextLabel = t + 1 < T ? TOY.hours[t + 1] : 'fin';
+    detail.innerHTML = `<p class="detail-head"><strong>Calcul de la case ${TOY.hours[t]}, batterie à ${kwh(lv * TOY.dq)}</strong> · prix ${p} €/MWh, soit ${fmt(p / 10)} c/kWh · conso ${kwh(TOY.load[t])}</p>`
+      + `<div class="table-scroll"><table><thead><tr><th>Décision</th><th>Réseau = conso + charge − décharge</th><th>Coût du créneau = réseau × prix</th><th>+ Coût de la suite (colonne ${nextLabel})</th><th>= Total</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      + `<p class="muted">La case reçoit le plus petit total, <strong>${fmt(SOL.V[t][lv])} c</strong> : c'est ce que coûtera au minimum la fin de la journée si l'on arrive à ${TOY.hours[t]} avec ${kwh(lv * TOY.dq)} en batterie.</p>`;
+  };
+
   const fillOne = () => {
     const [t, lv] = order[k++];
     links.innerHTML = '';
-    let bestV = Infinity;
-    for (let d = -TOY.maxSteps; d <= TOY.maxSteps; d++) {
-      const l2 = lv + d;
-      if (l2 < 0 || l2 >= TOY.levels) continue;
-      const c = toyCost(t, d);
-      const ok = Number.isFinite(c);
-      const isBest = d === SOL.best[t][lv];
-      svg('line', { x1: cx(t) + cw / 2 - 6, y1: cy(lv), x2: cx(t + 1) - cw / 2 + 6, y2: cy(l2), class: 'cand' + (isBest ? ' best' : '') + (ok ? '' : ' ko') }, links);
-      if (ok) bestV = Math.min(bestV, c + SOL.V[t + 1][l2]);
+    clearTargets();
+    for (const r of candidates(t, lv)) {
+      if (r.l2 < 0 || r.l2 >= TOY.levels) continue; // pas de case d'arrivée : rien à tracer
+      const isBest = r.d === SOL.best[t][lv]; const ko = r.why != null;
+      svg('line', { x1: cx(t) + cw / 2 - 6, y1: cy(lv), x2: cx(t + 1) - cw / 2 + 6, y2: cy(r.l2), class: 'cand' + (isBest ? ' best' : '') + (ko ? ' ko' : '') }, links);
+      if (!ko) cells[t + 1][r.l2].g.classList.add(isBest ? 'target-best' : 'target');
     }
     const c = cells[t][lv];
-    c.g.classList.add('filled', 'pop');
+    c.g.classList.add('filled', 'pop', 'current');
     c.val.textContent = `${fmt(SOL.V[t][lv])} c`;
     c.dec.textContent = arrowOf(SOL.best[t][lv]);
-    const d = SOL.best[t][lv];
-    const what = d > 0 ? `charger ${fmt(d * TOY.dq)} kWh` : d < 0 ? `décharger ${fmt(-d * TOY.dq)} kWh` : 'rester au repos';
-    caption.innerHTML = `<strong>${TOY.hours[t]}, batterie à ${fmt(lv * TOY.dq)} kWh</strong> : on essaie chaque décision possible (traits), coût du créneau + meilleur coût déjà connu à droite. Le moins cher : <strong>${what}</strong>, soit ${fmt(bestV)} centimes jusqu'à la fin de la journée.`;
+    caption.innerHTML = `<strong>${TOY.hours[t]}, batterie à ${kwh(lv * TOY.dq)}</strong> : chaque trait part vers la case où mène une décision. Pour chacune, on additionne le coût du créneau et le chiffre de la case d'arrivée. La moins chère (trait bleu plein) : <strong>${decisionOf(SOL.best[t][lv])}</strong>, ${fmt(SOL.V[t][lv])} c jusqu'à la fin de la journée.`;
+    renderDetail(t, lv);
     count.textContent = `${k} / ${order.length} cases`;
+  };
+
+  const renderPathTable = () => {
+    let withB = 0; let without = 0;
+    const rows = [];
+    for (let t = 0; t < T; t++) {
+      const d = SOL.path[t + 1] - SOL.path[t]; const net = TOY.load[t] + d * TOY.dq;
+      const cw2 = centsOf(net, TOY.price[t]); const cb = centsOf(TOY.load[t], TOY.price[t]);
+      withB += cw2; without += cb;
+      const gain = cb - cw2;
+      rows.push(`<tr${d ? ' class="active"' : ''}><td>${TOY.hours[t]}</td><td>${TOY.price[t]} €</td><td>${decisionOf(d)}</td><td>${kwh(SOL.path[t + 1] * TOY.dq)}</td><td>${netFormula(d, t)} = ${fmt(net)} kWh</td><td>${fmt(net)} × ${fmt(TOY.price[t] / 10)} = <strong>${fmt(cw2)} c</strong></td><td>${fmt(cb)} c</td><td class="${gain < -1e-9 ? 'neg' : gain > 1e-9 ? 'pos' : ''}">${gain > 1e-9 ? '+' : ''}${fmt(gain)} c</td></tr>`);
+    }
+    detail.innerHTML = `<p class="detail-head"><strong>Le chemin retenu, créneau par créneau</strong></p>`
+      + `<div class="table-scroll"><table><thead><tr><th>Créneau</th><th>Prix</th><th>Décision</th><th>Niveau après</th><th>Réseau</th><th>Coût avec batterie</th><th>Sans batterie</th><th>Gain</th></tr></thead><tbody>${rows.join('')}</tbody>`
+      + `<tfoot><tr><td colspan="5">Total de la journée</td><td><strong>${fmt(withB)} c</strong></td><td>${fmt(without)} c</td><td class="pos">+${fmt(without - withB)} c</td></tr></tfoot></table></div>`
+      + `<p class="muted">Charger coûte plus cher sur le moment (gain négatif) : c'est le prix payé pour éviter d'acheter aux pointes. Le total avec batterie est exactement le chiffre de la case « 0 h, 0 kWh ».</p>`;
   };
 
   const forward = async () => {
     links.innerHTML = '';
+    clearTargets();
+    detail.innerHTML = '';
     caption.innerHTML = 'Tableau rempli. On repart du début, batterie vide, et on suit les meilleures décisions…';
     const pts = [];
     for (let t = 0; t <= T; t++) {
@@ -204,6 +273,7 @@ function dpWidget() {
     }
     const total = SOL.V[0][0];
     caption.innerHTML = `<strong>Résultat :</strong> ${fmt(total)} centimes avec la batterie, contre ${fmt(baseToy)} sans, soit <strong>${fmt(baseToy - total)} centimes d'économie</strong> sur la journée. La batterie se remplit quand le prix est bas (nuit, 15 h) et se vide aux pointes de 9 h et 18 h–21 h. La case en haut à gauche contient directement le coût optimal : pas besoin d'essayer les ${(36210).toLocaleString('fr-FR')} chemins possibles.`;
+    renderPathTable();
     forwardDone = true;
   };
 
@@ -221,8 +291,9 @@ function dpWidget() {
     links.innerHTML = ''; pathG.innerHTML = '';
     for (let t = 0; t < T; t++) for (const c of cells[t]) { c.g.classList.remove('filled', 'pop', 'on-path'); c.val.textContent = ''; c.dec.textContent = ''; }
     for (const c of cells[T]) c.g.classList.remove('on-path');
+    clearTargets(); detail.innerHTML = '';
     count.textContent = '';
-    caption.textContent = 'Cliquez sur « Lancer » : le tableau se remplit de droite à gauche.';
+    caption.textContent = 'Cliquez sur « Lancer » pour remplir tout le tableau de droite à gauche, ou sur « Case suivante » pour avancer case par case avec le détail des calculs.';
     $('[data-dp-play]').disabled = false;
   };
   $('[data-dp-play]').addEventListener('click', play);
