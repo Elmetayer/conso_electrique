@@ -211,3 +211,40 @@ describe('explication et couverture', () => {
     expect(explainStrategy(r)[0]).toMatch(/reste au repos/);
   });
 });
+
+describe('simulateBattery : valorisation au tarif de l’utilisateur', () => {
+  // Tarif HC/HP : 0,15 €/kWh de 22 h à 6 h, 0,25 €/kWh sinon (tp en €/kWh)
+  const withTariff = (pts) => pts.map((x) => {
+    const start = new Date(x.t.getTime() - 1_800_000).getUTCHours();
+    return { ...x, tp: start >= 22 || start < 6 ? 0.15 : 0.25 };
+  });
+
+  it('batterie idéale de 1 kWh : chargée en HC, restituée en HP → 0,10 €', () => {
+    const r = simulateBattery(withTariff(day()), { ...ideal, pricing: 'tariff' });
+    expect(r.summary.savings).toBeCloseTo(0.1, 6);
+    expect(r.summary.baseCost).toBeCloseTo(8 * 0.15 + 16 * 0.25, 6);
+    expect(r.summary.avgChargePrice).toBeCloseTo(150, 6);
+    expect(r.summary.avgDischargePrice).toBeCloseTo(250, 6);
+  });
+
+  it('les frais de réseau ne s’ajoutent pas au tarif (déjà TTC)', () => {
+    const r = simulateBattery(withTariff(day()), { ...ideal, pricing: 'tariff', gridFeeEurPerKWh: 0.1 });
+    expect(r.summary.savings).toBeCloseTo(0.1, 6);
+  });
+
+  it('option base : aucun écart de prix, la batterie reste au repos', () => {
+    const pts = day().map((x) => ({ ...x, tp: 0.2 }));
+    const r = simulateBattery(pts, { ...ideal, roundTrip: 0.9, pricing: 'tariff' });
+    expect(r.summary.chargedKWh).toBe(0);
+    expect(explainStrategy(r)[0]).toMatch(/option base/);
+  });
+
+  it('réinjection payée au prix spot, même à ton tarif', () => {
+    // Pas de conso le soir ; tarif plat à 0,10 €/kWh, spot à 200 €/MWh de 18 h à 22 h : la batterie
+    // alterne charge (0,10 €) et revente (0,20 €) à chaque demi-heure, soit 4 cycles de 1 kWh
+    const pts = day('2026-11-19', { loadFn: (h) => (h >= 18 && h < 22 ? 0 : 1000) }).map((x) => ({ ...x, tp: 0.1 }));
+    const r = simulateBattery(pts, { ...ideal, pricing: 'tariff', allowExport: true });
+    expect(r.summary.exportedKWh).toBeCloseTo(4, 6);
+    expect(r.summary.savings).toBeCloseTo(4 * (0.2 - 0.1), 6);
+  });
+});

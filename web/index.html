@@ -102,11 +102,19 @@
           <h3>Ton prix capté et celui de la consommation française, <span data-captured-unit>par jour</span></h3>
           <p class="market-note">Même calcul pour les deux : moyenne des prix day-ahead pondérée par le volume consommé. Point plein : pondérée par <strong>ta</strong> consommation (orange si plus cher que la France, bleu sinon). Point creux : pondérée par la consommation nationale, sur les mêmes créneaux.</p>
           <div class="chart" data-captured></div>
-          <h3>Comparer à mon offre</h3>
+          <h3>Mon tarif</h3>
+          <p class="market-note">Le prix TTC du kWh indiqué sur ta facture. Ta consommation est aussi valorisée à ce tarif, ici et dans le simulateur de batterie, en plus du prix spot. Le tarif est gardé sur cet appareil et vaut pour les deux onglets.</p>
           <div class="offer">
-            <label>Prix du kWh de mon offre (€/kWh TTC)
-              <input data-offer inputmode="decimal" autocomplete="off" placeholder="€/kWh, voir ta facture" />
-            </label>
+            <div class="tariff-form" data-tariff>
+              <label>Option tarifaire <select name="kind">
+                <option value="base">Base (un seul prix)</option>
+                <option value="hchp">Heures creuses / heures pleines</option>
+              </select></label>
+              <label data-kind="base">Prix du kWh (€/kWh TTC) <input name="base" inputmode="decimal" autocomplete="off" placeholder="ex. 0,1952" /></label>
+              <label data-kind="hchp">Heures pleines (€/kWh TTC) <input name="hp" inputmode="decimal" autocomplete="off" placeholder="ex. 0,2146" /></label>
+              <label data-kind="hchp">Heures creuses (€/kWh TTC) <input name="hc" inputmode="decimal" autocomplete="off" placeholder="ex. 0,1696" /></label>
+              <label data-kind="hchp">Plages d'heures creuses <input name="ranges" autocomplete="off" placeholder="22:00-06:00 ; 12:30-14:30" /><small data-ranges-help>Indiquées sur ta facture ou ton espace Enedis. Plusieurs plages : séparées par « ; ».</small></label>
+            </div>
             <div class="offer-result" data-offer-result></div>
           </div>
           <h3>Profil journalier moyen</h3>
@@ -146,7 +154,8 @@
         </details>
         <details class="block battery" data-block="batterie" data-battery open hidden>
           <summary><h3>Simuler une batterie</h3></summary>
-          <p class="market-note">Hypothèse : un contrat dont le prix suit le prix spot (day-ahead). L'application cherche, demi-heure par demi-heure, quand charger et décharger une batterie pour réduire ce coût, en ne connaissant chaque jour que les prix publiés (ceux du lendemain sont connus vers 13 h). <a href="algorithme.html">Comment ça marche ?</a></p>
+          <p class="market-note">Deux valorisations : un contrat dont le prix suit le prix spot (day-ahead) et, si tu l'as saisi dans « Prix de gros », <strong>ton tarif</strong> (base ou heures creuses / heures pleines). Pour chacune, l'application cherche, demi-heure par demi-heure, quand charger et décharger une batterie pour réduire le coût, en ne connaissant chaque jour que les prix publiés (ceux du lendemain sont connus vers 13 h). <a href="algorithme.html">Comment ça marche ?</a></p>
+          <p class="market-note" data-battery-tariff-note></p>
           <form class="battery-form" data-battery-form novalidate>
             <fieldset>
               <legend>Période simulée</legend>
@@ -180,7 +189,7 @@
                 <label>Charge mini (%) <input name="socMin" type="number" min="0" max="90" step="5" value="10" /></label>
                 <label>Charge maxi (%) <input name="socMax" type="number" min="10" max="100" step="5" value="100" /></label>
                 <label>Charge au départ (%) <input name="socInit" type="number" min="0" max="100" step="5" value="10" /><small>bornée à la plage ci-contre</small></label>
-                <label>Réseau et taxes (€/kWh soutiré) <input name="gridFeeEurPerKWh" type="number" min="0" step="0.01" value="0" /><small>les pertes augmentent le soutirage</small></label>
+                <label>Réseau et taxes (€/kWh soutiré) <input name="gridFeeEurPerKWh" type="number" min="0" step="0.01" value="0" /><small>s'ajoutent au prix spot (pas à ton tarif, déjà TTC) ; les pertes augmentent le soutirage</small></label>
                 <label>Prix de la batterie installée (€) <input name="batteryPrice" type="number" min="0" step="100" placeholder="facultatif" /><small>pour le temps de retour</small></label>
                 <label class="check"><input name="allowExport" type="checkbox" /> Réinjecter au réseau (au prix spot)</label>
               </div>
@@ -192,6 +201,13 @@
           </form>
           <div data-battery-result hidden>
             <div class="kpis" data-battery-kpis></div>
+            <div class="market-head" data-bview-wrap hidden>
+              <h3>Bilan</h3>
+              <label class="inline">Stratégie détaillée ci-dessous <select data-bview>
+                <option value="spot">optimisée sur le prix spot</option>
+                <option value="tariff">optimisée sur mon tarif</option>
+              </select></label>
+            </div>
             <div class="battery-grid">
               <div class="offer-result" data-battery-bilan></div>
               <div class="note-box strategy" data-battery-strategy></div>
@@ -287,11 +303,19 @@
           <h3>Ton prix capté et celui de la consommation française, <span data-captured-unit>par jour</span></h3>
           <p class="market-note">Même calcul pour les deux : moyenne des prix day-ahead pondérée par le volume consommé. Point plein : pondérée par <strong>ta</strong> consommation (orange si plus cher que la France, bleu sinon). Point creux : pondérée par la consommation nationale, sur les mêmes créneaux.</p>
           <div class="chart" data-captured></div>
-          <h3>Comparer à mon offre</h3>
+          <h3>Mon tarif</h3>
+          <p class="market-note">Le prix TTC du kWh indiqué sur ta facture. Ta consommation est aussi valorisée à ce tarif, ici et dans le simulateur de batterie, en plus du prix spot. Le tarif est gardé sur cet appareil et vaut pour les deux onglets.</p>
           <div class="offer">
-            <label>Prix du kWh de mon offre (€/kWh TTC)
-              <input data-offer inputmode="decimal" autocomplete="off" placeholder="€/kWh, voir ta facture" />
-            </label>
+            <div class="tariff-form" data-tariff>
+              <label>Option tarifaire <select name="kind">
+                <option value="base">Base (un seul prix)</option>
+                <option value="hchp">Heures creuses / heures pleines</option>
+              </select></label>
+              <label data-kind="base">Prix du kWh (€/kWh TTC) <input name="base" inputmode="decimal" autocomplete="off" placeholder="ex. 0,1952" /></label>
+              <label data-kind="hchp">Heures pleines (€/kWh TTC) <input name="hp" inputmode="decimal" autocomplete="off" placeholder="ex. 0,2146" /></label>
+              <label data-kind="hchp">Heures creuses (€/kWh TTC) <input name="hc" inputmode="decimal" autocomplete="off" placeholder="ex. 0,1696" /></label>
+              <label data-kind="hchp">Plages d'heures creuses <input name="ranges" autocomplete="off" placeholder="22:00-06:00 ; 12:30-14:30" /><small data-ranges-help>Indiquées sur ta facture ou ton espace Enedis. Plusieurs plages : séparées par « ; ».</small></label>
+            </div>
             <div class="offer-result" data-offer-result></div>
           </div>
           <h3>Profil journalier moyen</h3>
@@ -331,7 +355,8 @@
         </details>
         <details class="block battery" data-block="batterie" data-battery open hidden>
           <summary><h3>Simuler une batterie</h3></summary>
-          <p class="market-note">Hypothèse : un contrat dont le prix suit le prix spot (day-ahead). L'application cherche, demi-heure par demi-heure, quand charger et décharger une batterie pour réduire ce coût, en ne connaissant chaque jour que les prix publiés (ceux du lendemain sont connus vers 13 h). <a href="algorithme.html">Comment ça marche ?</a></p>
+          <p class="market-note">Deux valorisations : un contrat dont le prix suit le prix spot (day-ahead) et, si tu l'as saisi dans « Prix de gros », <strong>ton tarif</strong> (base ou heures creuses / heures pleines). Pour chacune, l'application cherche, demi-heure par demi-heure, quand charger et décharger une batterie pour réduire le coût, en ne connaissant chaque jour que les prix publiés (ceux du lendemain sont connus vers 13 h). <a href="algorithme.html">Comment ça marche ?</a></p>
+          <p class="market-note" data-battery-tariff-note></p>
           <form class="battery-form" data-battery-form novalidate>
             <fieldset>
               <legend>Période simulée</legend>
@@ -365,7 +390,7 @@
                 <label>Charge mini (%) <input name="socMin" type="number" min="0" max="90" step="5" value="10" /></label>
                 <label>Charge maxi (%) <input name="socMax" type="number" min="10" max="100" step="5" value="100" /></label>
                 <label>Charge au départ (%) <input name="socInit" type="number" min="0" max="100" step="5" value="10" /><small>bornée à la plage ci-contre</small></label>
-                <label>Réseau et taxes (€/kWh soutiré) <input name="gridFeeEurPerKWh" type="number" min="0" step="0.01" value="0" /><small>les pertes augmentent le soutirage</small></label>
+                <label>Réseau et taxes (€/kWh soutiré) <input name="gridFeeEurPerKWh" type="number" min="0" step="0.01" value="0" /><small>s'ajoutent au prix spot (pas à ton tarif, déjà TTC) ; les pertes augmentent le soutirage</small></label>
                 <label>Prix de la batterie installée (€) <input name="batteryPrice" type="number" min="0" step="100" placeholder="facultatif" /><small>pour le temps de retour</small></label>
                 <label class="check"><input name="allowExport" type="checkbox" /> Réinjecter au réseau (au prix spot)</label>
               </div>
@@ -377,6 +402,13 @@
           </form>
           <div data-battery-result hidden>
             <div class="kpis" data-battery-kpis></div>
+            <div class="market-head" data-bview-wrap hidden>
+              <h3>Bilan</h3>
+              <label class="inline">Stratégie détaillée ci-dessous <select data-bview>
+                <option value="spot">optimisée sur le prix spot</option>
+                <option value="tariff">optimisée sur mon tarif</option>
+              </select></label>
+            </div>
             <div class="battery-grid">
               <div class="offer-result" data-battery-bilan></div>
               <div class="note-box strategy" data-battery-strategy></div>

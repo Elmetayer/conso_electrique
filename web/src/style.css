@@ -184,3 +184,12 @@ label.inline input[type=number] { width: 6.5rem; flex: 0 0 6.5rem; }
 .battery-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem; margin-top: 0.75rem; align-items: start; }
 @media (max-width: 760px) { .battery-grid { grid-template-columns: 1fr; } }
 .battery .actions { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; }
+
+/* Mon tarif (base ou heures creuses / heures pleines) */
+.tariff-form { display: flex; flex-direction: column; gap: 0.6rem; }
+.tariff-form label[hidden] { display: none; }
+.tariff-form small { display: block; font-weight: 400; color: var(--muted); font-size: 0.78rem; margin-top: 0.2rem; }
+.tariff-form small.error { color: #b91c1c; }
+.offer-result th { text-align: right; font-size: 0.8rem; color: var(--muted); font-weight: 600; padding: 0 0 0.3rem 0.6rem; }
+.offer-result th:first-child { text-align: left; padding-left: 0; }
+.offer-result td + td { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; padding-left: 0.6rem; white-space: nowrap; }
