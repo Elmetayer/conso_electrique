@@ -145,3 +145,6 @@ table.mini tr.total td { font-weight: 700; border-bottom: none; }
 .dp-detail tfoot td { font-weight: 600; border-top: 2px solid var(--line); }
 .dp-detail .pos { color: #15803d; }
 .dp-detail .neg { color: var(--error); }
+.dp .axis.head { font-weight: 600; }
+.dp .axis.load { fill: var(--ink); }
+.dp .dec { font-size: 9.5px; }

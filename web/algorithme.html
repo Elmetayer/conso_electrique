@@ -80,7 +80,13 @@
         <p class="step-num">Étape 3</p>
         <h2>La programmation dynamique : remonter le temps</h2>
         <p>Essayer toutes les combinaisons serait impossible : même sur la journée jouet, il y a déjà plus de 36 000 chemins possibles, et sur un an au pas de 30 minutes, bien plus que d'atomes dans l'univers. L'astuce consiste à <strong>partir de la fin</strong> :</p>
-        <p>Le tableau ci-contre croise le <strong>temps</strong> (colonnes) et le <strong>niveau de la batterie</strong> (lignes). Chaque case répond à une seule question : <em>« si j'arrive à cette heure avec ce niveau, combien vais-je payer au minimum d'ici la fin de la journée ? »</em> On le remplit de droite à gauche :</p>
+        <p>Le tableau ci-contre se lit ainsi :</p>
+        <ul>
+          <li><strong>les colonnes</strong> sont les créneaux de la journée ; en tête, le <strong>prix spot</strong> et <strong>ta consommation</strong> du créneau (elle est imposée : la batterie ne la change pas, elle change seulement d'où vient l'énergie) ;</li>
+          <li><strong>les lignes</strong> sont l'<strong>énergie stockée dans la batterie</strong> au début du créneau, de 0 kWh (vide) à 2 kWh (pleine) ;</li>
+          <li><strong>passer d'une ligne à l'autre</strong> d'une colonne à la suivante, c'est charger (on monte) ou décharger (on descend) la batterie pendant le créneau.</li>
+        </ul>
+        <p>Chaque case répond à une seule question : <em>« si j'arrive à cette heure avec tant de kWh dans la batterie, combien vais-je payer au minimum d'ici la fin de la journée ? »</em> On le remplit de droite à gauche :</p>
         <ol>
           <li><strong>La colonne « fin » vaut 0</strong> : une fois la journée finie, il n'y a plus rien à payer.</li>
           <li>Pour une case, on essaie <strong>chaque décision</strong> (décharger 1 kWh, 0,5 kWh, repos, charger 0,5 kWh, 1 kWh). Chacune a un <strong>prix total</strong> en deux morceaux :
@@ -91,7 +97,7 @@
             </ul>
           </li>
           <li>On garde la décision au <strong>total le plus bas</strong> : son total devient le chiffre de la case, et sa flèche est notée dessous.</li>
-          <li>Une fois le tableau plein, on part de la case « 0 h, batterie vide » et on suit les flèches : c'est <strong>l'optimum exact</strong>.</li>
+          <li>Une fois le tableau plein, on part de la case « 0 h, batterie vide » et on suit les meilleures décisions : c'est <strong>l'optimum exact</strong>.</li>
         </ol>
         <p class="hint">Unités : les prix sont en €/MWh et les coûts en centimes. 1 €/MWh = 0,1 centime par kWh, donc 140 €/MWh = 14 c/kWh, et 2 kWh à ce prix coûtent 28 c. Utilisez « Case suivante » pour voir le calcul détaillé de chaque case.</p>
       </div>

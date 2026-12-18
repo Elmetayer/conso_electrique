@@ -137,18 +137,29 @@ function costWidget() {
 // ---------------------------------------------------------------- étape 3 : la grille de programmation dynamique
 function dpWidget() {
   const host = $('[data-dp-grid]'); const caption = $('[data-dp-caption]'); const count = $('[data-dp-count]');
-  const W = 720; const x0 = 70; const cw = (W - x0 - 10) / (T + 1); const y0 = 52; const rh = 50;
-  const H = y0 + rh * TOY.levels + 30;
-  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'viz dp', role: 'img', 'aria-label': 'Tableau temps × niveau de batterie' }, host);
+  const W = 900; const x0 = 122; const cw = (W - x0 - 6) / (T + 1); const y0 = 92; const rh = 50;
+  const H = y0 + rh * TOY.levels + 12;
+  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'viz dp', role: 'img', 'aria-label': 'Tableau : heure de la journée en colonnes, énergie stockée dans la batterie en lignes' }, host);
   const cx = (t) => x0 + t * cw + cw / 2;
   const cy = (lv) => y0 + (TOY.levels - 1 - lv) * rh + rh / 2;
-  // en-têtes : heures et prix
+  // en-têtes : heure, prix spot et consommation de chaque créneau
+  svg('text', { x: x0 - 8, y: 16, class: 'axis end head' }, s, 'créneau');
+  svg('text', { x: x0 - 8, y: 34, class: 'axis end head' }, s, 'prix spot (€/MWh)');
+  svg('text', { x: x0 - 8, y: 52, class: 'axis end head' }, s, 'ta conso (kWh)');
   for (let t = 0; t <= T; t++) {
-    svg('text', { x: cx(t), y: 18, class: 'axis' }, s, t < T ? TOY.hours[t] : 'fin');
-    if (t < T) svg('text', { x: cx(t), y: 36, class: 'axis price' + (TOY.price[t] >= 110 ? ' hot' : '') }, s, `${TOY.price[t]} €`);
+    svg('text', { x: cx(t), y: 16, class: 'axis' }, s, t < T ? TOY.hours[t] : 'fin');
+    if (t < T) {
+      svg('text', { x: cx(t), y: 34, class: 'axis price' + (TOY.price[t] >= 110 ? ' hot' : '') }, s, String(TOY.price[t]));
+      svg('text', { x: cx(t), y: 52, class: 'axis load' }, s, fmt(TOY.load[t]));
+    }
   }
-  for (let lv = 0; lv < TOY.levels; lv++) svg('text', { x: x0 - 8, y: cy(lv) + 4, class: 'axis end' }, s, `${fmt(lv * TOY.dq)} kWh`);
-  svg('text', { x: 6, y: y0 - 6, class: 'axis start' }, s, 'niveau');
+  svg('line', { x1: 6, x2: W - 6, y1: 60, y2: 60, class: 'grid' }, s);
+  svg('text', { x: 6, y: 78, class: 'axis start head' }, s, 'énergie stockée');
+  svg('text', { x: x0 + 4, y: 78, class: 'axis start' }, s, '↓ dans chaque case : coût minimal (centimes) d\'ici la fin de la journée, puis la meilleure décision');
+  for (let lv = 0; lv < TOY.levels; lv++) {
+    const tag = lv === TOY.levels - 1 ? ' (pleine)' : lv === 0 ? ' (vide)' : '';
+    svg('text', { x: x0 - 8, y: cy(lv) + 4, class: 'axis end' }, s, `${fmt(lv * TOY.dq)} kWh${tag}`);
+  }
   const links = svg('g', {}, s);
   const pathG = svg('g', {}, s);
   const cells = [];
@@ -162,7 +173,7 @@ function dpWidget() {
       cells[t][lv] = { g, val, dec };
     }
   }
-  const arrowOf = (d) => (d > 0 ? `↗ +${fmt(d * TOY.dq)}` : d < 0 ? `↘ −${fmt(-d * TOY.dq)}` : '→ repos');
+  const arrowOf = (d) => (d > 0 ? `↗ charge ${fmt(d * TOY.dq)}` : d < 0 ? `↘ décharge ${fmt(-d * TOY.dq)}` : '→ repos');
   const order = [];
   for (let t = T - 1; t >= 0; t--) for (let lv = TOY.levels - 1; lv >= 0; lv--) order.push([t, lv]);
   let k = 0; let running = false; let forwardDone = false;
