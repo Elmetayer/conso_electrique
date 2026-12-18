@@ -20,7 +20,8 @@
 // Deux valorisations (paramètre pricing) :
 // - 'spot' : contrat dont le prix suit le day-ahead (+ réseau et taxes par kWh soutiré) ;
 // - 'tariff' : tarif de l'utilisateur (base ou heures creuses / heures pleines, TTC) ; la batterie
-//   est alors optimisée sur ce tarif. Dans les deux cas, la réinjection éventuelle est payée au prix spot.
+//   est alors optimisée sur ce tarif, qui s'applique à la charge comme à la décharge, réinjection comprise
+//   (l'énergie revendue est payée au prix du tarif du créneau).
 
 import { stepMinutes } from './data.js';
 
@@ -163,10 +164,11 @@ function runBattery(points, P) {
   };
   const socInit = Math.min(P.socMax, Math.max(P.socMin, P.socInit ?? P.socMin));
   const s0 = Math.round(((socInit - P.socMin) * P.capacityKWh) / dq);
-  // p : prix de décision (€/MWh), spot ou tarif ; sell : prix de la réinjection (spot)
+  // p : prix de décision (€/MWh), spot ou tarif ; sell : prix de la réinjection (le même, hors frais de réseau)
   const steps = points.map((pt) => ({
     t: pt.t, start: pt.t.getTime() - stepMin * 60_000, load: (pt.v * h) / 1000,
-    p: tariffMode ? (pt.tp == null ? null : pt.tp * 1000) : (pt.p ?? null), sell: pt.p ?? null,
+    p: tariffMode ? (pt.tp == null ? null : pt.tp * 1000) : (pt.p ?? null),
+    sell: tariffMode ? (pt.tp == null ? null : pt.tp * 1000) : (pt.p ?? null),
   }));
   const decisions = new Int16Array(steps.length);
   let s = s0;

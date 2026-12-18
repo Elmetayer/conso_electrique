@@ -239,12 +239,16 @@ describe('simulateBattery : valorisation au tarif de l’utilisateur', () => {
     expect(explainStrategy(r)[0]).toMatch(/option base/);
   });
 
-  it('réinjection payée au prix spot, même à ton tarif', () => {
-    // Pas de conso le soir ; tarif plat à 0,10 €/kWh, spot à 200 €/MWh de 18 h à 22 h : la batterie
-    // alterne charge (0,10 €) et revente (0,20 €) à chaque demi-heure, soit 4 cycles de 1 kWh
-    const pts = day('2026-11-19', { loadFn: (h) => (h >= 18 && h < 22 ? 0 : 1000) }).map((x) => ({ ...x, tp: 0.1 }));
-    const r = simulateBattery(pts, { ...ideal, pricing: 'tariff', allowExport: true });
-    expect(r.summary.exportedKWh).toBeCloseTo(4, 6);
-    expect(r.summary.savings).toBeCloseTo(4 * (0.2 - 0.1), 6);
+  it('à ton tarif, la réinjection est payée au tarif du créneau, pas au prix spot', () => {
+    // Pas de conso le soir ; tarif plat à 0,10 €/kWh, spot à 200 €/MWh le soir : revendre au tarif
+    // ne rapporte rien, la batterie reste au repos
+    const evening = day('2026-11-19', { loadFn: (h) => (h >= 18 && h < 22 ? 0 : 1000) });
+    const flat = simulateBattery(evening.map((x) => ({ ...x, tp: 0.1 })), { ...ideal, pricing: 'tariff', allowExport: true });
+    expect(flat.summary.exportedKWh).toBe(0);
+    expect(flat.summary.savings).toBeCloseTo(0, 9);
+    // Sans conso, HC à 0,15 (22 h – 6 h), HP à 0,25 : 1 kWh chargé en HC, revendu en HP → 0,10 €
+    const r = simulateBattery(withTariff(day('2026-11-19', { loadFn: () => 0 })), { ...ideal, pricing: 'tariff', allowExport: true });
+    expect(r.summary.exportedKWh).toBeCloseTo(1, 6);
+    expect(r.summary.savings).toBeCloseTo(0.1, 6);
   });
 });

@@ -500,7 +500,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
       ${tariffLife ? row('Cycles par jour', (l) => fmt(S(l).cyclesPerDay, 2)) : ''}
       ${row('Énergie chargée · restituée · pertes', (l) => `${fmt(S(l).chargedKWh)} · ${fmt(S(l).dischargedKWh)} · ${fmt(S(l).lossesKWh)} kWh`)}
     </table><p>L'énergie présente au départ n'est pas gratuite : la différence de stock entre le début et la fin est valorisée au prix moyen de la période.${tariffLife
-      ? ` Prix spot : prix day-ahead${params.gridFeeEurPerKWh ? ` + ${fmt(params.gridFeeEurPerKWh, 4)} €/kWh de réseau et taxes` : ' seul (réseau et taxes à 0 dans les paramètres)'}. Ton tarif : ${tariffLabel(tariff)}, TTC. Chaque colonne a sa propre stratégie, optimisée sur ses prix${params.allowExport ? ' ; la réinjection est payée au prix spot dans les deux cas' : ''}.` : ''}</p>`;
+      ? ` Prix spot : prix day-ahead${params.gridFeeEurPerKWh ? ` + ${fmt(params.gridFeeEurPerKWh, 4)} €/kWh de réseau et taxes` : ' seul (réseau et taxes à 0 dans les paramètres)'}. Ton tarif : ${tariffLabel(tariff)}, TTC. Chaque colonne a sa propre stratégie, optimisée sur ses prix${params.allowExport ? ' ; la réinjection est payée au prix de chaque colonne (spot, ou ton tarif du créneau)' : ''}.` : ''}</p>`;
     const strat = panelEl.querySelector('[data-battery-strategy]');
     strat.replaceChildren(...explainStrategy(shown.first).map((t) => { const p = document.createElement('p'); p.textContent = t; return p; }));
     renderBatteryWeek(width);
