@@ -91,6 +91,39 @@
             <button type="button" data-export="csv">Données CSV</button>
           </div>
         </details>
+        <details class="block compare" data-block="comparaison" data-compare open hidden>
+          <summary><h3>Comparer deux PRM</h3></summary>
+          <p class="market-note">Compare la consommation affichée ci-dessus (<strong>A</strong>) à celle d'un second compteur (<strong>B</strong>) : même pas de temps, même agrégation, même plafond. Seuls les créneaux présents dans les deux séries sont comparés.</p>
+          <form class="compare-form" data-compare-form novalidate autocomplete="off">
+            <label>Source du PRM B <select name="source"><option value="api" selected>API conso.boris.sh</option><option value="csv">Fichier Enedis</option></select></label>
+            <label data-source="api">Numéro de PRM B <input name="prm" inputmode="numeric" pattern="\d{14}" maxlength="14" placeholder="14 chiffres" /></label>
+            <label data-source="api">Token du PRM B <input name="token" type="password" placeholder="vide = token de l'onglet API" /></label>
+            <label data-source="csv" class="file">Fichier CSV Enedis du PRM B <input name="file" type="file" accept=".csv,text/csv,text/plain" /></label>
+            <div class="actions span-all">
+              <button type="submit" data-source="api">Charger B</button>
+              <button type="button" class="ghost" data-compare-demo hidden>Charger un B d'exemple</button>
+              <button type="button" class="ghost" data-compare-clear hidden>Retirer B</button>
+              <span class="status" data-compare-status role="status"></span>
+            </div>
+          </form>
+          <div data-compare-result hidden>
+            <p class="market-note" data-compare-note></p>
+            <div class="kpis" data-compare-kpis></div>
+            <div class="market-head">
+              <div class="seg" role="radiogroup" aria-label="Vue de la comparaison">
+                <label><input type="radio" name="compare-view-api" value="side" checked /> Côte à côte</label>
+                <label><input type="radio" name="compare-view-api" value="delta" /> Écart B − A</label>
+                <label><input type="radio" name="compare-view-api" value="profile" /> Profil comparé</label>
+              </div>
+              <label class="inline" data-profile-mode-wrap hidden>Afficher <select data-profile-mode>
+                <option value="kw">la puissance moyenne (kW)</option>
+                <option value="share">la forme seulement (% de l'énergie)</option>
+              </select></label>
+            </div>
+            <p class="market-note" data-compare-view-note></p>
+            <div class="chart" data-compare-chart></div>
+          </div>
+        </details>
         <details class="block market" data-block="prix" data-market open hidden>
           <summary><h3>Prix de gros</h3></summary>
           <p class="market-note" data-market-note></p>
@@ -290,6 +323,39 @@
             <button type="button" data-export="png">PNG</button>
             <button type="button" data-export="svg">SVG</button>
             <button type="button" data-export="csv">Données CSV</button>
+          </div>
+        </details>
+        <details class="block compare" data-block="comparaison" data-compare open hidden>
+          <summary><h3>Comparer deux PRM</h3></summary>
+          <p class="market-note">Compare la consommation affichée ci-dessus (<strong>A</strong>) à celle d'un second compteur (<strong>B</strong>) : même pas de temps, même agrégation, même plafond. Seuls les créneaux présents dans les deux séries sont comparés.</p>
+          <form class="compare-form" data-compare-form novalidate autocomplete="off">
+            <label>Source du PRM B <select name="source"><option value="api">API conso.boris.sh</option><option value="csv" selected>Fichier Enedis</option></select></label>
+            <label data-source="api">Numéro de PRM B <input name="prm" inputmode="numeric" pattern="\d{14}" maxlength="14" placeholder="14 chiffres" /></label>
+            <label data-source="api">Token du PRM B <input name="token" type="password" placeholder="vide = token de l'onglet API" /></label>
+            <label data-source="csv" class="file">Fichier CSV Enedis du PRM B <input name="file" type="file" accept=".csv,text/csv,text/plain" /></label>
+            <div class="actions span-all">
+              <button type="submit" data-source="api">Charger B</button>
+              <button type="button" class="ghost" data-compare-demo hidden>Charger un B d'exemple</button>
+              <button type="button" class="ghost" data-compare-clear hidden>Retirer B</button>
+              <span class="status" data-compare-status role="status"></span>
+            </div>
+          </form>
+          <div data-compare-result hidden>
+            <p class="market-note" data-compare-note></p>
+            <div class="kpis" data-compare-kpis></div>
+            <div class="market-head">
+              <div class="seg" role="radiogroup" aria-label="Vue de la comparaison">
+                <label><input type="radio" name="compare-view-csv" value="side" checked /> Côte à côte</label>
+                <label><input type="radio" name="compare-view-csv" value="delta" /> Écart B − A</label>
+                <label><input type="radio" name="compare-view-csv" value="profile" /> Profil comparé</label>
+              </div>
+              <label class="inline" data-profile-mode-wrap hidden>Afficher <select data-profile-mode>
+                <option value="kw">la puissance moyenne (kW)</option>
+                <option value="share">la forme seulement (% de l'énergie)</option>
+              </select></label>
+            </div>
+            <p class="market-note" data-compare-view-note></p>
+            <div class="chart" data-compare-chart></div>
           </div>
         </details>
         <details class="block market" data-block="prix" data-market open hidden>

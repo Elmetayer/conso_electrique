@@ -1,0 +1,105 @@
+// Comparaison de la consommation de deux compteurs (PRM A et PRM B) sur leurs créneaux communs.
+import { aggregate } from './data.js';
+
+const key = (r) => `${r.date}|${r.slot}`;
+const quantile = (sorted, q) => sorted[Math.floor((sorted.length - 1) * q)];
+/** Créneau « de nuit » : commence entre 22 h et 6 h. */
+export const isNight = (r) => { const m = r.slot * r.step; return m >= 22 * 60 || m < 6 * 60; };
+const kWh = (rows) => rows.reduce((s, r) => s + (r.raw * r.step) / 60 / 1000, 0);
+
+/**
+ * Lignes d'écart B − A (grandeur 'delta', en W), case par case, sur les créneaux présents dans les deux séries.
+ * `a` et `b` = lignes d'aggregate() (puissance, même pas).
+ */
+export function deltaRows(a, b) {
+  const byKey = new Map(a.map((r) => [key(r), r]));
+  const out = [];
+  for (const rb of b) {
+    const ra = byKey.get(key(rb));
+    if (!ra) continue;
+    const v = rb.raw - ra.raw;
+    out.push({ ...rb, metric: 'delta', raw: v, value: v, capped: false, a: ra.raw, b: rb.raw });
+  }
+  return out;
+}
+
+/**
+ * Profil journalier moyen des deux compteurs, par créneau : puissance moyenne (kW) et part de
+ * l'énergie totale du compteur (%). `a` et `b` = lignes d'aggregate() en moyenne.
+ */
+export function compareProfile(a, b) {
+  const out = [];
+  for (const [who, rows] of [['A', a], ['B', b]]) {
+    const total = rows.reduce((s, r) => s + r.raw, 0) || 1;
+    const acc = new Map();
+    for (const r of rows) {
+      const x = acc.get(r.slot) ?? { s: 0, n: 0 };
+      x.s += r.raw; x.n += 1; acc.set(r.slot, x);
+    }
+    for (const [slot, { s, n }] of [...acc].sort(([x], [y]) => x - y)) {
+      out.push({ who, slot, step: rows[0].step, kw: s / n / 1000, share: (s / total) * 100 });
+    }
+  }
+  return out;
+}
+
+/**
+ * Compare deux courbes de charge ({t, v} en W) au pas `step`, sur leurs créneaux communs.
+ * @param {{t: Date, v: number}[]} pa
+ * @param {{t: Date, v: number}[]} pb
+ * @param {{step?: number, agg?: 'mean'|'max', cap?: number}} opts options de la heatmap
+ * @returns {null | {a, b, delta, deltaMean, meanA, meanB, colorMax, days, from, to, onlyA, onlyB,
+ *   energyA, energyB, nightA, nightB}}
+ *   a, b = lignes affichées (agrégation et plafond de la heatmap) ; delta = écart B − A de ces lignes ;
+ *   deltaMean, meanA, meanB = mêmes calculs en moyenne (histogrammes, énergies, profil) ;
+ *   colorMax = borne commune de l'échelle de couleur ; onlyA / onlyB = jours présents d'un seul côté ;
+ *   null s'il n'y a aucun créneau commun.
+ */
+export function comparePoints(pa, pb, { step = 60, agg = 'mean', cap = 0 } = {}) {
+  const both = (rowsA, rowsB) => {
+    const kb = new Set(rowsB.map(key));
+    const ka = new Set(rowsA.map(key));
+    return [rowsA.filter((r) => kb.has(key(r))), rowsB.filter((r) => ka.has(key(r)))];
+  };
+  const fullA = aggregate(pa, { step, agg, cap });
+  const fullB = aggregate(pb, { step, agg, cap });
+  const [a, b] = both(fullA, fullB);
+  if (!a.length) return null;
+  const [meanA, meanB] = agg === 'mean' && !(cap > 0) ? [a, b]
+    : both(aggregate(pa, { step, agg: 'mean' }), aggregate(pb, { step, agg: 'mean' }));
+  const daysA = new Set(fullA.map((r) => r.date));
+  const daysB = new Set(fullB.map((r) => r.date));
+  const days = [...new Set(a.map((r) => r.date))].sort();
+  const sorted = a.concat(b).map((r) => r.raw).sort((x, y) => x - y);
+  const energyA = kWh(meanA);
+  const energyB = kWh(meanB);
+  return {
+    a, b, meanA, meanB,
+    delta: deltaRows(a, b),
+    deltaMean: deltaRows(meanA, meanB),
+    colorMax: cap > 0 ? cap : quantile(sorted, 0.99) || 1,
+    days: days.length,
+    from: days[0],
+    to: days[days.length - 1],
+    onlyA: [...daysA].filter((d) => !daysB.has(d)).length,
+    onlyB: [...daysB].filter((d) => !daysA.has(d)).length,
+    energyA,
+    energyB,
+    nightA: energyA ? kWh(meanA.filter(isNight)) / energyA : 0,
+    nightB: energyB ? kWh(meanB.filter(isNight)) / energyB : 0,
+  };
+}
+
+// Données d'exemple : un second logement fictif, dérivé du premier (pompe à chaleur plus sobre,
+// voiture électrique rechargée de 23 h à 2 h, logement vide en journée, pas de chauffe-eau de nuit)
+export function demoPointsB(points) {
+  return points.map(({ t, v }, i) => {
+    const s = new Date(t.getTime() - 60_000);
+    const h = s.getUTCHours() + s.getUTCMinutes() / 60;
+    let w = v * 0.55;
+    if (h >= 1 && h < 4) w -= 1100;
+    if (h >= 23 || h < 2) w += 2600 + 400 * Math.sin(i);
+    if (h >= 9 && h < 17 && ![0, 6].includes(s.getUTCDay())) w *= 0.6;
+    return { t, v: Math.max(150, Math.round(w)) };
+  });
+}

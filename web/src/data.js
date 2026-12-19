@@ -196,8 +196,8 @@ export function apiRange(endDate, days) {
  * Histogrammes en marge de la heatmap, à partir des lignes d'aggregate() (agrégation « mean » pour
  * la puissance) :
  * - bySlot : moyenne sur les jours de chaque créneau (W, €/MWh, ou € par jour pour le coût) ;
- * - byDay : total ou moyenne de chaque jour — énergie en kWh (puissance), prix moyen (prix),
- *   coût total en € (coût).
+ * - byDay : total ou moyenne de chaque jour — énergie en kWh (puissance, ou écart d'énergie pour la
+ *   grandeur 'delta' de la comparaison de deux PRM), prix moyen (prix), coût total en € (coût).
  */
 export function marginals(rows) {
   const slotAcc = new Map(); const dayAcc = new Map();
@@ -205,7 +205,7 @@ export function marginals(rows) {
     const s = slotAcc.get(r.slot) ?? { sum: 0, n: 0 };
     s.sum += r.raw; s.n += 1; slotAcc.set(r.slot, s);
     const d = dayAcc.get(r.date) ?? { sum: 0, n: 0 };
-    d.sum += r.metric === 'power' || r.metric === undefined ? (r.raw * r.step) / 60 / 1000 : r.raw;
+    d.sum += r.metric === 'power' || r.metric === 'delta' || r.metric === undefined ? (r.raw * r.step) / 60 / 1000 : r.raw;
     d.n += 1; dayAcc.set(r.date, d);
   }
   const metric = rows[0]?.metric ?? 'power';

@@ -1,8 +1,9 @@
 import './style.css';
 import { aggregate, apiRange, isoDay, marginals, mergePoints, parseEnedisCsv, splitRange, stepMinutes, summarize, toCsv } from './data.js';
 import { fetchLoadCurve } from './api.js';
-import { ECO_COLORS, ECO_LABELS, batteryProfileChart, batteryWeekChart, capturedChart, coverageChart, lifetimeChart, sweepChart, dailyCostChart, exportCsv, exportPng, exportSvg, longHeatmap, monthHeatmap, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
+import { COMPARE_COLORS, ECO_COLORS, ECO_LABELS, batteryProfileChart, compareProfileChart, batteryWeekChart, capturedChart, coverageChart, lifetimeChart, sweepChart, dailyCostChart, exportCsv, exportPng, exportSvg, longHeatmap, monthHeatmap, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
 import { demoPoints } from './demo.js';
+import { compareProfile, comparePoints, demoPointsB } from './compare.js';
 import { coverageFlows, explainStrategy, periodCoverage, pointsBetween } from './battery.js';
 import { DEFAULT_THRESHOLD, attachTension, demoTension, fetchEcowatt, fetchImbalance, monthsBetween, summarizeTension, tensionState, topTension } from './tension.js';
 import { DEFAULT_RANGES, attachTariff, normalizeTariff, parseRanges, summarizeTariff } from './tariff.js';
@@ -16,6 +17,8 @@ const OFFER_KEY = 'optiwatt.offre'; // ancien prix unique du kWh (repris comme t
 const TARIFF_KEY = 'optiwatt.tarif'; // tarif saisi : { kind, base, hp, hc, ranges } (textes)
 const TENSION_SORT_KEY = 'optiwatt.tri-tension'; // classement du tableau des demi-heures en tension
 const THRESHOLD_KEY = 'optiwatt.seuil'; // seuil de déficit (MW) de la section Tension réseau
+const COMPARE_VIEW_KEY = 'optiwatt.vue-comparaison'; // vue de la comparaison de deux PRM (side, delta, profile)
+const COMPARE_API_MAX_DAYS = 31; // au-delà, le PRM B se charge par fichier (quota partagé de conso.boris.sh)
 const panels = [];
 const ENV_PROXY = import.meta.env.VITE_PROXY_URL ?? '';
 /** URL du relais (paramètres avancés de l'onglet API, sinon celle de la configuration du site). */
@@ -34,6 +37,32 @@ const cache = {
   get(key) { try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; } },
   set(key, value) { try { sessionStorage.setItem(key, JSON.stringify(value)); } catch { /* quota */ } },
 };
+
+/**
+ * Courbe de charge d'un PRM sur [dateDebut, dateFin[ : tranches de 7 jours au plus (limite de l'API), appelées
+ * l'une après l'autre (jamais en parallèle, pour ménager le quota partagé de conso.boris.sh), chacune gardée
+ * en cache pendant la session.
+ */
+async function fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus = () => {} }) {
+  const chunks = splitRange(dateDebut, dateFin, 7);
+  const series = [];
+  let calls = 0; let relayHits = 0;
+  for (const [i, c] of chunks.entries()) {
+    const key = `optiwatt.cache|${prm}|${c.dateDebut}|${c.dateFin}`;
+    const cached = cache.get(key);
+    if (cached) { series.push(cached.map((p) => ({ t: new Date(p.t), v: p.v }))); continue; }
+    onStatus(chunks.length > 1 ? `Récupération des données… (tranche ${i + 1} sur ${chunks.length})` : 'Récupération des données…');
+    const pts = await fetchLoadCurve({ prm, token, dateDebut: c.dateDebut, dateFin: c.dateFin, baseUrl: proxy });
+    calls += 1;
+    if (pts.fromRelayCache) relayHits += 1;
+    cache.set(key, pts);
+    series.push(pts);
+  }
+  const origin = !calls ? ' — issues du cache de la session, aucun nouvel appel'
+    : relayHits === calls ? ' — servies par le cache du relais, sans nouvel appel à Enedis'
+    : chunks.length > 1 ? ` — ${calls} appel${calls > 1 ? 's' : ''} au relais` : '';
+  return { points: mergePoints(series), origin };
+}
 
 // ---------- Onglets ----------
 const tabs = [...document.querySelectorAll('[role=tab]')];
@@ -137,7 +166,7 @@ function renderTiles(el, tiles) {
 
 /** Un « panneau » = formulaire + zone de résultat d'un onglet. */
 function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
-  const state = { points: null, chart: null, priced: null, priceError: '', demo: false, loadId: 0, tension: null, tensionError: '', tensionLoadId: 0, battery: null };
+  const state = { points: null, label: 'A', compare: null, chart: null, priced: null, priceError: '', demo: false, loadId: 0, tension: null, tensionError: '', tensionLoadId: 0, battery: null };
   const chartEl = panelEl.querySelector('[data-chart]');
   const kpisEl = panelEl.querySelector('[data-kpis]');
   const exportsEl = panelEl.querySelector('[data-exports]');
@@ -613,8 +642,161 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
     return m;
   }
 
+  // ---------- Comparaison de deux PRM (consommation seulement) ----------
+  const compareEl = panelEl.querySelector('[data-compare]');
+  const cForm = panelEl.querySelector('[data-compare-form]');
+  const cStatusEl = panelEl.querySelector('[data-compare-status]');
+  const cResultEl = panelEl.querySelector('[data-compare-result]');
+  const cNoteEl = panelEl.querySelector('[data-compare-note]');
+  const cKpisEl = panelEl.querySelector('[data-compare-kpis]');
+  const cChartEl = panelEl.querySelector('[data-compare-chart]');
+  const cViewNoteEl = panelEl.querySelector('[data-compare-view-note]');
+  const cModeWrap = panelEl.querySelector('[data-profile-mode-wrap]');
+  const cModeEl = panelEl.querySelector('[data-profile-mode]');
+  const cDemoBtn = panelEl.querySelector('[data-compare-demo]');
+  const cClearBtn = panelEl.querySelector('[data-compare-clear]');
+  const cViews = [...panelEl.querySelectorAll('.seg input[type=radio]')];
+  const cStatus = (msg, kind = '') => { cStatusEl.textContent = msg; cStatusEl.dataset.kind = kind; };
+  const savedView = store.get(COMPARE_VIEW_KEY, 'side');
+  for (const r of cViews) r.checked = r.value === savedView;
+  if (!cViews.some((r) => r.checked)) cViews[0].checked = true;
+  for (const r of cViews) {
+    r.addEventListener('change', () => {
+      store.set(COMPARE_VIEW_KEY, r.value);
+      for (const p of panels) p.syncCompareView(r.value);
+    });
+  }
+  cModeEl.addEventListener('change', () => panel.render());
+  function syncSource() {
+    for (const el of cForm.querySelectorAll('[data-source]')) el.hidden = el.dataset.source !== cForm.source.value;
+  }
+  syncSource();
+  cForm.source.addEventListener('change', syncSource);
+  function setCompare(points, label) {
+    state.compare = { points, label };
+    panel.render();
+  }
+  cForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!state.points) return;
+    const prm = cForm.prm.value.trim();
+    if (!/^\d{14}$/.test(prm)) { cStatus('Le numéro de PRM compte 14 chiffres.', 'error'); return; }
+    const token = cForm.token.value.trim() || document.getElementById('api-form').token.value.trim();
+    if (!token) { cStatus('Indique le token conso.boris.sh du PRM B.', 'error'); return; }
+    const s = summarize(state.points);
+    if (s.days > COMPARE_API_MAX_DAYS) {
+      cStatus(`La période de A dure ${s.days} jours : par l'API, le PRM B se charge sur ${COMPARE_API_MAX_DAYS} jours au plus. Importe plutôt le fichier Enedis du PRM B.`, 'error');
+      return;
+    }
+    const dateFin = isoDay(new Date(Date.parse(`${s.to}T00:00:00Z`) + 86_400_000));
+    const btn = cForm.querySelector('[type=submit]');
+    btn.disabled = true;
+    try {
+      const { points, origin } = await fetchCurve({ prm, token, proxy: relayUrl(), dateDebut: s.from, dateFin, onStatus: cStatus });
+      setCompare(points, `PRM ${prm}`);
+      cStatus(`PRM B : ${points.length} mesures (${s.from} → ${dateFin})${origin}.`, 'ok');
+    } catch (err) {
+      cStatus(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  cForm.file.addEventListener('change', async () => {
+    const file = cForm.file.files[0];
+    if (!file) return;
+    try {
+      const points = parseEnedisCsv(await file.text());
+      setCompare(points, file.name);
+      cStatus(`${file.name} : ${points.length.toLocaleString('fr-FR')} mesures importées pour B.`, 'ok');
+    } catch (err) {
+      cStatus(err.message, 'error');
+    }
+  });
+  cDemoBtn.addEventListener('click', () => {
+    setCompare(demoPointsB(state.points), 'Exemple B');
+    cStatus('Second logement fictif (voiture rechargée la nuit, absent en journée).', 'ok');
+  });
+  cClearBtn.addEventListener('click', () => {
+    state.compare = null;
+    cForm.file.value = '';
+    cStatus('');
+    panel.render();
+  });
+
+  const signed = (v, d = 0) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmt(Math.abs(v), d)}`;
+  const dmy = (iso) => iso.split('-').reverse().join('/');
+  function compareHeading(who, label) {
+    const h = document.createElement('h4');
+    const i = document.createElement('i');
+    i.style.background = COMPARE_COLORS[who];
+    h.append(i, `${who} · ${label}`);
+    return h;
+  }
+
+  function renderCompare(width, { view, cap, agg, step }) {
+    compareEl.hidden = !state.points;
+    cDemoBtn.hidden = !state.demo;
+    cClearBtn.hidden = !state.compare;
+    if (!state.points || !state.compare) { cResultEl.hidden = true; cChartEl.replaceChildren(); return; }
+    cResultEl.hidden = false;
+    const c = comparePoints(state.points, state.compare.points, { step, agg, cap });
+    if (!c) {
+      cNoteEl.textContent = 'Aucun créneau commun entre A et B : charge B sur la même période que A.';
+      cNoteEl.dataset.kind = 'error';
+      cKpisEl.replaceChildren();
+      cChartEl.replaceChildren();
+      return;
+    }
+    const labelA = state.label; const labelB = state.compare.label;
+    const extra = [c.onlyA && `${c.onlyA} jour${c.onlyA > 1 ? 's' : ''} présent${c.onlyA > 1 ? 's' : ''} seulement dans A`,
+      c.onlyB && `${c.onlyB} jour${c.onlyB > 1 ? 's' : ''} seulement dans B`].filter(Boolean);
+    cNoteEl.dataset.kind = '';
+    cNoteEl.textContent = `Comparaison sur ${c.days} jour${c.days > 1 ? 's' : ''} commun${c.days > 1 ? 's' : ''}, du ${dmy(c.from)} au ${dmy(c.to)}` +
+      (extra.length ? ` (${extra.join(', ')}, non comparé${c.onlyA + c.onlyB > 1 ? 's' : ''}).` : '.');
+    const d = c.energyB - c.energyA;
+    const digits = (v) => (Math.abs(v) < 100 ? 1 : 0);
+    renderTiles(cKpisEl, [
+      ['Énergie A', `${fmt(c.energyA, digits(c.energyA))} kWh`, `${labelA} · ${fmt(c.energyA / c.days, 1)} kWh/jour`],
+      ['Énergie B', `${fmt(c.energyB, digits(c.energyB))} kWh`, `${labelB} · ${fmt(c.energyB / c.days, 1)} kWh/jour`],
+      ['Écart B − A', `${signed(d, digits(d))} kWh`, c.energyA ? `${signed((d / c.energyA) * 100)} % par rapport à A` : ''],
+      ['Part de nuit (22 h – 6 h)', `A ${fmt(c.nightA * 100)} % · B ${fmt(c.nightB * 100)} %`, 'de l’énergie de chaque compteur'],
+    ]);
+    const mode = cViews.find((r) => r.checked)?.value ?? 'side';
+    cModeWrap.hidden = mode !== 'profile';
+    const month = view === 'month';
+    if (mode === 'side') {
+      cViewNoteEl.textContent = 'Les deux cartes partagent la même échelle de couleur : une même teinte correspond à une même puissance.';
+      const stacked = month || width < 820;
+      const pair = document.createElement('div');
+      pair.className = `compare-pair${stacked ? ' stacked' : ''}`;
+      const w = stacked ? width : Math.floor((width - 16) / 2);
+      for (const [who, rows, label] of [['A', c.a, labelA], ['B', c.b, labelB]]) {
+        const box = document.createElement('div');
+        box.append(compareHeading(who, label),
+          month ? monthHeatmap(rows, { cap, width: w, colorMax: c.colorMax }) : longHeatmap(rows, { cap, width: w, colorMax: c.colorMax }));
+        pair.append(box);
+      }
+      cChartEl.replaceChildren(pair);
+    } else if (mode === 'delta') {
+      cViewNoteEl.innerHTML = 'Une seule carte : <strong style="color:#b91c1c">rouge</strong> quand B consomme plus que A sur le créneau, <strong style="color:#2563eb">bleu</strong> quand il consomme moins.' +
+        (month ? '' : ' En marge : écart moyen par créneau (en haut) et écart d’énergie de chaque jour (à droite).');
+      cChartEl.replaceChildren(month ? monthHeatmap(c.delta, { width })
+        : longHeatmap(c.delta, { width, margins: marginals(c.deltaMean) }));
+    } else {
+      const share = cModeEl.value === 'share';
+      cViewNoteEl.textContent = share
+        ? 'Chaque créneau en % de l’énergie totale du compteur : compare la forme des journées, indépendamment de la taille des logements.'
+        : 'Journée moyenne des deux compteurs, puissance moyenne de chaque créneau sur les jours communs.';
+      cChartEl.replaceChildren(compareProfileChart(compareProfile(c.meanA, c.meanB), { width, mode: share ? 'share' : 'kw' }));
+    }
+  }
+
   const panel = {
     state,
+    syncCompareView(value) {
+      for (const r of cViews) r.checked = r.value === value;
+      if (state.compare) panel.render();
+    },
     status(msg, kind = '') { statusEl.textContent = msg; statusEl.dataset.kind = kind; },
     syncThreshold(value) { if (thresholdEl.value !== value) thresholdEl.value = value; if (state.tension) renderTension(chartEl.clientWidth || 720); },
     syncTariff(raw) {
@@ -626,8 +808,8 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
       renderOffer(m, t);
       renderKpis(kpisEl, summarize(state.points), m, t);
     },
-    setPoints(points, { demo = false } = {}) {
-      Object.assign(state, { points, demo, priced: null, priceError: '', tension: null, tensionError: '' });
+    setPoints(points, { demo = false, label = 'A' } = {}) {
+      Object.assign(state, { points, demo, label, priced: null, priceError: '', tension: null, tensionError: '' });
       weekEl.replaceChildren();
       tensionWeekEl.replaceChildren();
       resetBattery();
@@ -650,6 +832,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
       const market = renderMarket(step, width);
       renderTension(width);
       renderBattery(width);
+      renderCompare(width, { view, cap, agg, step });
       if (state.priced && !bForm.dataset.coverageFor) { bForm.dataset.coverageFor = '1'; renderCoverage(); }
       renderKpis(kpisEl, summarize(state.points), market, market && tariffSummary());
       blocksBar.hidden = false;
@@ -720,30 +903,11 @@ apiForm.addEventListener('submit', async (e) => {
     ? { prm, token, cap: +apiForm.cap.value, proxy }
     : { cap: +apiForm.cap.value, proxy });
 
-  // Courbe de charge limitée à 7 jours par requête : tranches successives (jamais en parallèle,
-  // pour ménager le quota partagé de conso.boris.sh), chacune gardée en cache pendant la session
-  const chunks = splitRange(dateDebut, dateFin, 7);
   const btn = apiForm.querySelector('[type=submit]');
   btn.disabled = true;
   try {
-    const series = [];
-    let calls = 0; let relayHits = 0;
-    for (const [i, c] of chunks.entries()) {
-      const key = `optiwatt.cache|${prm}|${c.dateDebut}|${c.dateFin}`;
-      const cached = cache.get(key);
-      if (cached) { series.push(cached.map((p) => ({ t: new Date(p.t), v: p.v }))); continue; }
-      apiPanel.status(chunks.length > 1 ? `Récupération des données… (tranche ${i + 1} sur ${chunks.length})` : 'Récupération des données…');
-      const pts = await fetchLoadCurve({ prm, token, dateDebut: c.dateDebut, dateFin: c.dateFin, baseUrl: proxy });
-      calls += 1;
-      if (pts.fromRelayCache) relayHits += 1;
-      cache.set(key, pts);
-      series.push(pts);
-    }
-    const points = mergePoints(series);
-    apiPanel.setPoints(points);
-    const origin = !calls ? ' — issues du cache de la session, aucun nouvel appel'
-      : relayHits === calls ? ' — servies par le cache du relais, sans nouvel appel à Enedis'
-      : chunks.length > 1 ? ` — ${calls} appel${calls > 1 ? 's' : ''} au relais` : '';
+    const { points, origin } = await fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus: (m) => apiPanel.status(m) });
+    apiPanel.setPoints(points, { label: `PRM ${prm}` });
     apiPanel.status(`${points.length} mesures (${dateDebut} → ${dateFin})${origin}.`, 'ok');
   } catch (err) {
     apiPanel.status(err.message, 'error');
@@ -768,14 +932,14 @@ csvForm.file.addEventListener('change', async () => {
   if (!file) return;
   try {
     const points = parseEnedisCsv(await file.text());
-    csvPanel.setPoints(points);
+    csvPanel.setPoints(points, { label: file.name });
     csvPanel.status(`${file.name} : ${points.length.toLocaleString('fr-FR')} mesures importées.`, 'ok');
   } catch (err) {
     csvPanel.status(err.message, 'error');
   }
 });
 csvForm.querySelector('[data-demo]').addEventListener('click', () => {
-  csvPanel.setPoints(demoPoints(), { demo: true });
+  csvPanel.setPoints(demoPoints(), { demo: true, label: 'Exemple' });
   csvPanel.status("Données d'exemple fictives (365 jours).", 'ok');
 });
 

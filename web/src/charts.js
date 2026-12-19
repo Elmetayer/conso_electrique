@@ -22,12 +22,19 @@ export const METRICS = {
   power: { label: 'Puissance (W)', fmt: (v) => fmtW(v), tick: (v) => v.toLocaleString('fr-FR') },
   price: { label: 'Prix day-ahead (€/MWh)', fmt: (v) => `${fmtNum(v, 1)} €/MWh`, tick: (v) => v.toLocaleString('fr-FR') },
   cost: { label: 'Coût au prix de gros (c€)', fmt: (v) => `${fmtNum(v * 100, 2)} c€`, tick: (v) => fmtNum(v * 100, 1) },
+  // comparaison de deux PRM : écart de puissance B − A (W)
+  delta: { label: 'Écart B − A (W)', fmt: (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmtW(Math.abs(v))}`, tick: (v) => v.toLocaleString('fr-FR') },
 };
 
 function colorScale(rows, cap, metric = 'power') {
   const sorted = rows.map((r) => r.value).sort((a, b) => a - b);
   const m = METRICS[metric];
   const common = { legend: true, marginLeft: 12, width: 280, label: m.label, tickFormat: m.tick, clamp: true };
+  if (metric === 'delta') { // écart : divergente symétrique (bleu = B consomme moins, rouge = plus)
+    const abs = sorted.map(Math.abs).sort((a, b) => a - b);
+    const lim = Math.max(quantile(abs, 0.98) ?? 1, 1);
+    return { ...common, type: 'diverging', scheme: 'rdbu', reverse: true, pivot: 0, domain: [-lim, lim] };
+  }
   if (metric === 'power') {
     const max = cap > 0 ? cap : quantile(sorted, 0.99) || 1;
     return { ...common, type: 'linear', scheme: 'reds', domain: [0, max] };
@@ -51,13 +58,17 @@ const tip = {
 const tipChannels = (metric = 'power') => ({
   Jour: (d) => fmtDay(d.date),
   Heure: (d) => `${hhmm(d.slot * d.step)} – ${hhmm((d.slot + 1) * d.step)}`,
-  [metric === 'power' ? 'Puissance' : metric === 'price' ? 'Prix' : 'Coût']:
+  ...(metric === 'delta' ? { A: (d) => fmtW(d.a), B: (d) => fmtW(d.b) } : {}),
+  [metric === 'power' ? 'Puissance' : metric === 'price' ? 'Prix' : metric === 'delta' ? 'Écart B − A' : 'Coût']:
     (d) => METRICS[metric].fmt(d.raw) + (d.capped ? ' (plafonnée)' : ''),
 });
 const metricOf = (rows) => rows[0]?.metric ?? 'power';
 
-/** Heatmap « long » : une ligne par jour (plus récent en haut), une colonne par créneau (1 h ou 30 min). */
-export function longHeatmap(rows, { cap, width = 720, margins = null } = {}) {
+/**
+ * Heatmap « long » : une ligne par jour (plus récent en haut), une colonne par créneau (1 h ou 30 min).
+ * `colorMax` = borne haute imposée de l'échelle de puissance (deux cartes comparables), sinon plafond ou 99e centile.
+ */
+export function longHeatmap(rows, { cap, width = 720, margins = null, colorMax = 0 } = {}) {
   const step = stepOf(rows);
   const slots = slotsFor(step);
   const days = [...new Set(rows.map((r) => r.date))].sort().reverse();
@@ -74,7 +85,7 @@ export function longHeatmap(rows, { cap, width = 720, margins = null } = {}) {
   const frame = { marginLeft, marginRight: 10, marginTop: 28, marginBottom: 12 };
   const xBand = { type: 'band', domain: slots, padding: 0 };
   const yBand = { type: 'band', domain: days, padding: 0 };
-  const color = colorScale(rows, cap, metric);
+  const color = colorScale(rows, cap || colorMax, metric);
   const heat = Plot.plot({
     ...frame,
     width: heatW,
@@ -136,6 +147,10 @@ const MARGIN_UNITS = {
     slot: { label: '€/MWh moyen', tip: 'Prix moyen', unit: '€/MWh', digits: 0, conv: (v) => v },
     day: { label: '€/MWh moyen', tip: 'Prix moyen du jour', unit: '€/MWh', digits: 0, conv: (v) => v },
   },
+  delta: {
+    slot: { label: 'écart moyen (kW)', tip: 'Écart moyen B − A', unit: 'kW', digits: 1, conv: (w) => w / 1000 },
+    day: { label: 'kWh / jour', tip: 'Écart du jour B − A', unit: 'kWh', digits: 0, conv: (v) => v },
+  },
   cost: {
     slot: { label: 'c€ moyen', tip: 'Coût moyen', unit: 'c€', digits: 1, conv: (v) => v * 100 },
     day: { label: '€ / jour', tip: 'Coût du jour', unit: '€', digits: 1, conv: (v) => v },
@@ -143,7 +158,7 @@ const MARGIN_UNITS = {
 };
 
 /** Heatmap « par mois » : petits multiples, un mois = jours (x) × créneaux (y, 0 h en haut). */
-export function monthHeatmap(rows, { cap, width = 960 } = {}) {
+export function monthHeatmap(rows, { cap, width = 960, colorMax = 0 } = {}) {
   const step = stepOf(rows);
   const slots = slotsFor(step);
   const months = [...new Set(rows.map((r) => r.month))].sort();
@@ -167,7 +182,7 @@ export function monthHeatmap(rows, { cap, width = 960 } = {}) {
     fy: { axis: null, padding: 0.28 },
     x: { type: 'band', domain: DAYS31, label: null, tickFormat: (d) => ([1, 10, 20, 31].includes(d) ? d : ''), tickSize: 0 },
     y: { type: 'band', domain: slots, label: null, tickFormat: slotLabel(step, 6), tickSize: 0 },
-    color: colorScale(rows, cap, metricOf(rows)),
+    color: colorScale(rows, cap || colorMax, metricOf(rows)),
     marks: [
       Plot.cell(rows, { x: 'day', y: 'slot', fx, fy, fill: 'value', inset: slots.length > 24 ? 0.3 : 0.5, channels: tipChannels(metricOf(rows)), tip }),
       Plot.text(labels, { fx, fy, text: (d) => fmtMonth(d.month), frameAnchor: 'top-left', dy: -8, lineAnchor: 'bottom', fontWeight: 600, fontSize: 12 }),
@@ -491,6 +506,37 @@ export function sweepChart(sweep, { width = 480, current = null } = {}) {
 }
 
 /** Message affiché à la place d'un graphique. */
+// Couleurs des deux compteurs comparés (A = couleur d'accent de l'application, B = bleu)
+export const COMPARE_COLORS = { A: '#c2410c', B: '#2563eb' };
+
+/**
+ * Profil journalier moyen de deux compteurs superposés (sortie de compareProfile()).
+ * mode 'kw' = puissance moyenne (kW) ; 'share' = part de l'énergie totale de chaque compteur (%).
+ */
+export function compareProfileChart(profile, { width = 720, mode = 'kw' } = {}) {
+  const step = profile[0]?.step ?? 60;
+  const share = mode === 'share';
+  const y = share ? 'share' : 'kw';
+  // créneau prolongé d'un pas pour que la courbe en escalier couvre aussi le dernier créneau
+  const data = profile.flatMap((d) => (d.slot === 1440 / step - 1 ? [d, { ...d, slot: d.slot + 1, end: true }] : [d]));
+  return Plot.plot({
+    width: Math.min(width, 960),
+    height: 260,
+    marginLeft: 44,
+    x: { domain: [0, 1440 / step], label: null, ticks: Array.from({ length: 9 }, (_, i) => (i * 180) / step), tickFormat: (s) => `${(s * step) / 60}h` },
+    y: { grid: true, label: share ? '% de l’énergie du compteur' : 'kW moyen', tickFormat: (v) => fmtNum(v, share ? 1 : 1) },
+    color: { domain: ['A', 'B'], range: [COMPARE_COLORS.A, COMPARE_COLORS.B], legend: true },
+    marks: [
+      Plot.ruleY([0]),
+      Plot.lineY(data, { x: 'slot', y, stroke: 'who', strokeWidth: 2, curve: 'step-after' }),
+      Plot.tip(profile, Plot.pointerX({ x: (d) => d.slot + 0.5, y, stroke: 'who',
+        channels: { Compteur: 'who', Créneau: (d) => `${hhmm(d.slot * d.step)} – ${hhmm((d.slot + 1) * d.step)}`,
+          [share ? 'Part' : 'Puissance moyenne']: (d) => (share ? `${fmtNum(d.share, 1)} %` : `${fmtNum(d.kw, 2)} kW`) },
+        format: { x: false, y: false, stroke: false } })),
+    ],
+  });
+}
+
 export function placeholder(message) {
   const div = document.createElement('div');
   div.className = 'placeholder';
