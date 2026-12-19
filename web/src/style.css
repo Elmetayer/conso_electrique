@@ -129,6 +129,8 @@ details.block:not([open]) { padding-bottom: 0.2rem; }
 .market h3 { font-size: 0.95rem; margin: 1rem 0 0.4rem; }
 .market-note { font-size: 0.85rem; color: var(--muted); margin: 0; }
 .market-note[data-kind='error'] { color: var(--error); }
+.market-note + .market-note:not(:empty) { margin-top: 0.4rem; }
+.market-note + .kpis { margin-top: 0.9rem; }
 .profile { display: flex; flex-direction: column; }
 .market-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
 label.inline { flex-direction: row; align-items: center; gap: 0.5rem; font-weight: 400; font-size: 0.85rem; color: var(--muted); }
