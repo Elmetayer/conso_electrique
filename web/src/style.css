@@ -193,3 +193,21 @@ label.inline input[type=number] { width: 6.5rem; flex: 0 0 6.5rem; }
 .offer-result th { text-align: right; font-size: 0.8rem; color: var(--muted); font-weight: 600; padding: 0 0 0.3rem 0.6rem; }
 .offer-result th:first-child { text-align: left; padding-left: 0; }
 .offer-result td + td { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; padding-left: 0.6rem; white-space: nowrap; }
+
+/* ---------- Comparaison de deux PRM ---------- */
+.compare-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem 1rem; align-items: end; margin: 0.6rem 0 0.9rem; }
+.compare-form .span-all { grid-column: 1 / -1; }
+.compare-form [hidden] { display: none; }
+@media (max-width: 760px) { .compare-form { grid-template-columns: 1fr; } }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 0.25rem 0 0.4rem; }
+.seg label { flex-direction: row; align-items: center; padding: 0.35rem 0.85rem; font-weight: 400; font-size: 0.88rem; cursor: pointer; border-right: 1px solid var(--line); color: var(--muted); }
+.seg label:last-child { border-right: none; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label:has(input:checked) { background: var(--ink); color: var(--surface); }
+.seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.compare-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.compare-pair.stacked { grid-template-columns: 1fr; }
+.compare-pair h4 { margin: 0.3rem 0 0.2rem; font-size: 0.92rem; display: flex; align-items: center; gap: 0.4rem; }
+.compare-pair h4 i { width: 0.7rem; height: 0.7rem; border-radius: 2px; display: inline-block; }
+.compare-pair > div { overflow-x: auto; }
+.compare [hidden] { display: none !important; }

@@ -107,6 +107,20 @@
         <tr><td>Coût au prix de gros</td><td>Coût moyen du créneau, par jour (c€)</td><td>Coût total de la journée (€)</td></tr>
       </table>
       <p>Ils suivent le pas de temps choisi (1 heure ou 30 minutes, le plus fin : Linky ne mesure pas au quart d'heure). Pour la puissance, ils sont calculés sur la moyenne des mesures, même si la carte affiche le maximum. Les valeurs négatives (prix négatifs) sont en bleu. Les exports PNG et SVG reprennent la carte, sa légende et les deux histogrammes. La vue « par mois » n'en a pas.</p>
+      <h3 id="comparer">Comparer deux PRM</h3>
+      <p>Le bloc « Comparer deux PRM », sous la carte de chaleur, compare la <strong>consommation</strong> du compteur affiché (A) à celle d'un second compteur (B) : un autre logement, une résidence secondaire… Les prix et la tension réseau ne sont pas comparés.</p>
+      <ul>
+        <li><strong>Charger B</strong> : par l'API (PRM et token ; laissé vide, le token est celui de l'onglet « Ma consommation », utile si un même compte conso.boris.sh couvre les deux compteurs) ou par un fichier CSV Enedis. Par l'API, B est demandé sur la même période que A, dans la limite de 31 jours ; au-delà, importez le fichier de B.</li>
+        <li><strong>Même réglages que la carte</strong> : pas de temps, agrégation (moyenne ou maximum), plafond et type de graphique (long ou par mois). Seuls les créneaux présents dans les deux séries sont comparés ; les jours présents d'un seul côté sont signalés.</li>
+        <li><strong>Chiffres clés</strong> : énergie de A et de B, écart B − A (en kWh et en %), et part de l'énergie consommée la nuit (créneaux de 22 h à 6 h). Les énergies sont toujours calculées sur la moyenne des mesures, même si la carte affiche le maximum.</li>
+      </ul>
+      <table>
+        <tr><th>Vue</th><th>Ce qu'elle montre</th></tr>
+        <tr><td>Côte à côte</td><td>Les deux heatmaps avec <strong>la même échelle de couleur</strong> (plafond choisi, sinon 99<sup>e</sup> centile des deux séries) : une même teinte correspond à une même puissance.</td></tr>
+        <tr><td>Écart B − A</td><td>Une seule heatmap, créneau par créneau : rouge si B consomme plus que A, bleu s'il consomme moins. En vue « long », histogrammes en marge : écart moyen par créneau (kW) et écart d'énergie de chaque jour (kWh). L'infobulle donne A, B et l'écart.</td></tr>
+        <tr><td>Profil comparé</td><td>La journée moyenne des deux compteurs, en puissance moyenne (kW) ou en « forme seulement » : chaque créneau en % de l'énergie totale du compteur, pour comparer des logements de tailles différentes.</td></tr>
+      </table>
+      <p>Comme pour A, les données de B restent dans votre navigateur ; elles ne sont gardées que le temps de la session.</p>
 
       <h2 id="marche">6. Valoriser sa consommation au prix de gros</h2>
       <p>Le menu <strong>Grandeur affichée</strong> (dans les deux onglets) colore la heatmap selon :</p>
