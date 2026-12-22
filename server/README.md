@@ -15,7 +15,7 @@ python -m pytest               # tests
 ```
 
 Variables d'environnement : `ALLOWED_ORIGINS`, `PRM_DAILY_LIMIT` (3), `IP_DAILY_LIMIT` (12), `GLOBAL_DAILY_LIMIT` (100),
-`MIN_INTERVAL` (2 s), `BLOCK_PAUSE_HOURS` (24), `CACHE_DAYS` (7), `RETRY_HOURS` (4), `CACHE_MAX_ENTRIES` (1000),
+`STATE_DIR` (dossier des compteurs du jour ; par défaut le volume Railway, s'il existe), `MIN_INTERVAL` (2 s), `BLOCK_PAUSE_HOURS` (24), `CACHE_DAYS` (7), `RETRY_HOURS` (4), `CACHE_MAX_ENTRIES` (1000),
 `ENTSOE_TOKEN` (token API ENTSO-E, active les prix de gros et `/api/desequilibre`),
 `MARKET_RATE_LIMIT` (60 mois/h/IP), `DESEQUILIBRE_CACHE_MIN` (10), `PORT` (fourni par Railway).
 

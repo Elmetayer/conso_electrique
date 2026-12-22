@@ -10,7 +10,7 @@ l'absence d'en-têtes CORS, tout en restant « bon citoyen » vis-à-vis du serv
   que sa réponse, erreur comprise, est en cache ; au plus CACHE_MAX_ENTRIES entrées,
   les plus anciennes étant supprimées en premier ;
 - quotas par jour (PRM, IP cliente, relais entier), appels un par un et espacés, pause
-  générale en cas de blocage : voir politique.py ;
+  générale en cas de blocage : voir politique.py ; GET /api/budget?pointId= donne le reste du jour ;
 - une page de blocage (HTML Cloudflare) est convertie en erreur JSON explicite.
 
 Il sert le déséquilibre du système publié par RTE sur ENTSO-E, avec le prix de règlement
@@ -21,7 +21,8 @@ Origin (objets connectés) : elle ne sert qu'une donnée publique. Il sert aussi
 lus sur la plateforme ENTSO-E avec le token ENTSOE_TOKEN (voir marche.py) :
 mis en cache par mois, 30 jours pour un mois terminé, 1 heure sinon.
 
-Aucune donnée n'est écrite sur disque ni journalisée (ni PRM, ni token).
+Rien n'est journalisé, et aucune mesure, aucun PRM ni token n'est écrit sur disque : seuls les
+compteurs du jour le sont, sous forme d'empreintes, s'il y a un volume.
 Bibliothèque standard uniquement.
 """
 
@@ -61,7 +62,7 @@ LIVE_MINUTES = float(os.environ.get("DESEQUILIBRE_CACHE_MIN", "10"))  # cache de
 PATH_RE = re.compile(r"^/api/([a-z_]+)$")
 
 _cache: OrderedDict[str, tuple[float, int, bytes]] = OrderedDict()  # clé -> (expiration, statut, corps), du plus ancien au plus récent
-_politique = politique.Politique()
+_politique = politique.Politique(os.path.join(politique.STATE_DIR, "compteurs.json") if politique.STATE_DIR else None)
 _hits: dict[str, list[float]] = {}
 _prices: dict[str, tuple[float, list]] = {}  # mois 'AAAA-MM' -> (horodatage, points)
 _imbalance: dict[str, tuple[float, list]] = {}  # idem pour le déséquilibre (ENTSO-E)
@@ -280,6 +281,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_prices(url.query, cors)
         if url.path in ("/api/desequilibre", "/api/desequilibre/brut"):
             return self._serve_imbalance(url.path, url.query, cors)
+        if url.path == "/api/budget":
+            return self._serve_budget(url.query, cors)
         m = PATH_RE.match(url.path)
         if not m or m.group(1) not in TYPES:
             return self._json(404, "Type de données inconnu", cors)
@@ -296,6 +299,15 @@ class Handler(BaseHTTPRequestHandler):
                 headers["Retry-After"] = str(e.retry_after)
             return self._send(e.status, json.dumps({"status": e.status, "code": e.code, "message": str(e)}).encode(), headers)
         self._send(status, body, cors, cache=origin)
+
+
+    def _serve_budget(self, query: str, cors: dict[str, str]):
+        """Appels à conso.boris.sh encore possibles aujourd'hui (aucun appel n'est fait)."""
+        prm = parse_qs(query).get("pointId", [""])[0]
+        if prm and not re.fullmatch(r"[0-9]{14}", prm):
+            return self._json(400, "Le PRM (pointId) compte 14 chiffres", cors)
+        client = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+        self._send(200, json.dumps(_politique.budget(prm or None, client, time.time())).encode(), cors)
 
 
     def _serve_prices(self, query: str, cors: dict[str, str]):
@@ -367,6 +379,7 @@ def main():
     port = int(os.environ.get("PORT", "8787"))
     print(f"OptiWatt relay sur le port {port} — origines autorisées : {', '.join(sorted(ALLOWED_ORIGINS))}"
           f" — prix ENTSO-E : {'activés' if ENTSOE_TOKEN else 'non configurés'}"
+          f" — compteurs : {'enregistrés' if politique.STATE_DIR else 'en mémoire seulement'}"
           f" — déséquilibre (ENTSO-E) : {'activé' if reseau.configured() else 'non configuré'}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
 

@@ -1,7 +1,7 @@
 import './style.css';
 import { aggregate, apiRange, isoDay, marginals, mergePoints, parseEnedisCsv, stepMinutes, summarize, toCsv } from './data.js';
-import { fetchLoadCurve } from './api.js';
-import { addDays, missingChunks, pointsOf } from './days.js';
+import { fetchBudget, fetchLoadCurve } from './api.js';
+import { addDays, missingChunks, pointsOf, reachableDays } from './days.js';
 import { COMPARE_COLORS, ECO_COLORS, ECO_LABELS, batteryProfileChart, compareProfileChart, batteryWeekChart, capturedChart, coverageChart, lifetimeChart, sweepChart, dailyCostChart, exportCsv, exportPng, exportSvg, longHeatmap, monthHeatmap, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
 import { demoPoints } from './demo.js';
 import { compareProfile, comparePoints, demoPointsB } from './compare.js';
@@ -40,6 +40,8 @@ const cache = {
 };
 
 const DAYS_KEY = 'optiwatt.jours|';
+/** Jours déjà chargés pour ce PRM, sur l'appareil ou pendant la session. */
+const loadedDays = (prm) => ({ ...cache.get(DAYS_KEY + prm), ...store.get(DAYS_KEY + prm) });
 /** Efface de l'appareil les mesures gardées par fetchCurve (case « Mémoriser » décochée). */
 function forgetDays() {
   try {
@@ -57,7 +59,7 @@ async function fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus = ()
   const key = DAYS_KEY + prm;
   const today = new Date().toLocaleDateString('sv-SE');
   const kept = document.getElementById('api-form').remember.checked ? store : cache;
-  let days = { ...cache.get(key), ...store.get(key) };
+  let days = loadedDays(prm);
   const chunks = missingChunks(days, dateDebut, dateFin);
   const series = [];
   let calls = 0; let relayHits = 0; let stopped = null;
@@ -719,6 +721,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
       cStatus(err.message, 'error');
     } finally {
       btn.disabled = false;
+      refreshBudget();
     }
   });
   cForm.file.addEventListener('change', async () => {
@@ -912,6 +915,48 @@ const apiPanel = makePanel(document.getElementById('panel-api'), {
   for (const name of ['cap', 'agg', 'step', 'metric']) apiForm[name].addEventListener('change', () => apiPanel.render());
 })();
 
+// ---------- Budget d'appels du jour ----------
+let budget = null;
+/** Affiche les appels restants et limite la durée proposée à ce qu'ils permettent. */
+function showBudget() {
+  const el = apiForm.querySelector('[data-budget]');
+  el.hidden = !budget;
+  let max = 30;
+  if (budget) {
+    const prm = apiForm.prm.value.trim();
+    const { possible, pause_s: pause, relais, visiteur } = budget;
+    const reach = apiForm.end.value ? reachableDays(loadedDays(prm), apiForm.end.value, possible) : 0;
+    max = reach || 7;
+    const left = (q, who) => `${+q.restant} sur ${+q.limite} pour ${who}`;
+    const parts = [budget.prm && left(budget.prm, 'ce PRM'), left(relais, 'tout le site')].filter(Boolean);
+    if (visiteur.restant < (budget.prm?.restant ?? possible)) parts.push(left(visiteur, 'ta connexion'));
+    const outlook = reach ? `Tu peux afficher jusqu'à <strong>${reach} jour${reach > 1 ? 's' : ''}</strong>.`
+      : `${pause ? `Les appels sont suspendus par précaution pendant encore ${Math.ceil(pause / 3600)} h.` : "Plus de nouvel appel possible aujourd'hui."} Tu peux passer par l'<a href="#import" data-go-import>import d'un fichier Enedis</a>, ou revenir ${pause ? 'plus tard' : 'demain'}.`;
+    el.innerHTML = `Appels restants aujourd'hui : ${parts.join(', ')}. ${outlook}`;
+    el.dataset.kind = reach ? '' : 'error';
+  }
+  apiForm.days.max = max; // le navigateur ramène la valeur au maximum si besoin
+  apiForm.daysOut.value = apiForm.days.value;
+}
+let budgetRequest = 0;
+async function refreshBudget() {
+  const prm = apiForm.prm.value.trim();
+  const id = ++budgetRequest;
+  const b = await fetchBudget({ prm: /^\d{14}$/.test(prm) ? prm : '', baseUrl: relayUrl() });
+  if (id !== budgetRequest) return; // une demande plus récente est partie
+  budget = b;
+  showBudget();
+}
+apiForm.querySelector('[data-budget]').addEventListener('click', (e) => {
+  if (!e.target.closest('[data-go-import]')) return;
+  e.preventDefault();
+  selectTab('tab-csv');
+});
+apiForm.prm.addEventListener('change', refreshBudget);
+apiForm.proxy.addEventListener('change', refreshBudget);
+apiForm.end.addEventListener('change', showBudget);
+refreshBudget();
+
 apiForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const prm = apiForm.prm.value.trim();
@@ -934,6 +979,7 @@ apiForm.addEventListener('submit', async (e) => {
     apiPanel.status(err.message, 'error');
   } finally {
     btn.disabled = false;
+    refreshBudget();
   }
 });
 

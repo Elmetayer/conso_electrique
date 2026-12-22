@@ -1,5 +1,5 @@
 // Mesures déjà chargées par l'API, rangées par jour, pour ne redemander que les jours manquants
-import { isoDay, parseTimestamp, splitRange, stepMinutes } from './data.js';
+import { apiRange, isoDay, parseTimestamp, splitRange, stepMinutes } from './data.js';
 
 const DAY = 86_400_000;
 export const MAX_DAYS_KEPT = 100; // par PRM, les plus récents
@@ -48,4 +48,15 @@ export function addDays(days, points, { dateDebut, dateFin }, today) {
 export function pointsOf(days, dateDebut, dateFin) {
   return listDays(dateDebut, dateFin).flatMap((d) =>
     (days[d] ?? []).map(([min, v]) => ({ t: new Date(midnight(d) + min * 60_000), v })));
+}
+
+/**
+ * Plus longue période finissant à dateFin (exclue) que l'on peut afficher en entier avec `calls` appels,
+ * compte tenu des jours déjà chargés : 7 jours par appel au départ, jusqu'à `limit` ensuite. 0 si aucune.
+ */
+export function reachableDays(days, dateFin, calls, limit = 30) {
+  for (let n = limit; n > 0; n--) {
+    if (missingChunks(days, apiRange(dateFin, n).dateDebut, dateFin).length <= calls) return n;
+  }
+  return 0;
 }

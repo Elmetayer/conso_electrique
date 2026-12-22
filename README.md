@@ -40,7 +40,9 @@ Tous les visiteurs passent par l'unique IP du relais, et conso.boris.sh bloque l
 
 De son côté, le site garde les jours déjà chargés et ne demande que ceux qui manquent. 30 jours se chargent donc en deux fois (21 jours, puis le reste le lendemain), et un appel par jour suffit ensuite.
 
-Les compteurs, comme le cache, repartent à zéro au redémarrage du relais. Les réglages sont dans la [documentation](https://elmetayer.github.io/conso_electrique/docs.html#relais).
+`GET /api/budget?pointId=` donne les appels restants du jour. Le site les affiche et limite la durée proposée à ce qu'ils permettent.
+
+Les compteurs survivent aux redémarrages si le service Railway a un volume (n'importe quel point de montage, détecté par `RAILWAY_VOLUME_MOUNT_PATH`). Sans volume, ils repartent à zéro. Le cache est toujours en mémoire. Les réglages sont dans la [documentation](https://elmetayer.github.io/conso_electrique/docs.html#relais).
 
 ## Démarrage rapide
 

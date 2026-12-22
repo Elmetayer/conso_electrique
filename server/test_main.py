@@ -166,3 +166,13 @@ def test_demandes_simultanees_un_seul_appel(server, monkeypatch):
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert len(calls) == 2 and not any(overlaps)
+
+
+def test_budget_du_jour(server):
+    base, calls = server
+    get(base, URL_PATH, H)
+    status, _, body = get(base, "/api/budget?pointId=12345678901234", {"Origin": ORIGIN})
+    assert status == 200 and json.loads(body)["possible"] == 2
+    assert get(base, "/api/budget?pointId=1", {"Origin": ORIGIN})[0] == 400
+    assert get(base, "/api/budget")[0] == 403
+    assert len(calls) == 1

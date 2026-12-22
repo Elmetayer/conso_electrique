@@ -43,3 +43,18 @@ export async function fetchLoadCurve({ prm, token, dateDebut, dateFin, baseUrl }
   points.fromRelayCache = res.headers.get('X-OptiWatt-Cache') === 'HIT';
   return points;
 }
+
+/**
+ * Appels à conso.boris.sh encore possibles aujourd'hui, ou null si le relais ne le dit pas (relais absent,
+ * injoignable ou d'une version antérieure).
+ * @returns {Promise<{possible: number, pause_s: number, relais: {restant: number, limite: number},
+ *   visiteur: {restant: number, limite: number}, prm?: {restant: number, limite: number}} | null>}
+ */
+export async function fetchBudget({ prm, baseUrl }) {
+  if (!baseUrl) return null;
+  try {
+    const res = await fetch(`${baseUrl.replace(/\/+$/, '')}/api/budget${prm ? `?pointId=${prm}` : ''}`);
+    const body = res.ok ? await res.json() : null;
+    return Number.isInteger(body?.possible) ? body : null;
+  } catch { return null; }
+}

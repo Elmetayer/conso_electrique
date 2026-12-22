@@ -219,10 +219,10 @@
         <li>Les graphiques sont calculés dans votre navigateur. Les fichiers CSV importés ne quittent pas votre appareil.</li>
         <li>Lors d'un appel à l'API, le PRM et le token transitent par le relais jusqu'à conso.boris.sh. Le relais :
           <ul>
-            <li>n'écrit rien sur disque et ne journalise aucune requête (ni PRM, ni token, ni adresse) ;</li>
+            <li>ne journalise aucune requête et n'écrit sur disque ni PRM, ni token, ni adresse, ni mesure ;</li>
             <li>garde en mémoire vive, pendant 7 jours au plus, les réponses, rangées sous une empreinte SHA-256 qui ne permet pas de retrouver le token ;</li>
-            <li>compte en mémoire vive les appels du jour par PRM et par adresse IP, sous forme d'empreintes à clé aléatoire ;</li>
-            <li>perd tout ce contenu à chaque redémarrage ou redéploiement.</li>
+            <li>compte les appels du jour par PRM et par adresse IP, sous forme d'empreintes dont la clé aléatoire change chaque jour. Ces compteurs sont enregistrés sur le volume du relais, s'il en a un, pour survivre aux redémarrages ;</li>
+            <li>perd les réponses gardées en mémoire à chaque redémarrage ou redéploiement.</li>
           </ul>
         </li>
         <li>Si vous cochez « Mémoriser », le token et les mesures déjà chargées (100 jours au plus par PRM) sont conservés en clair dans le stockage local de votre navigateur. Décochez la case et relancez une demande pour les effacer. Ne l'activez pas sur un appareil partagé.</li>
@@ -255,7 +255,8 @@
       <ul>
         <li>Seuls les appels réellement transmis comptent, <strong>y compris ceux qui échouent</strong>. Les réponses du cache ne comptent pas.</li>
         <li>Au-delà, le relais répond <code>429</code> sans contacter conso.boris.sh. L'en-tête <code>Retry-After</code> donne l'attente en secondes. Les compteurs repartent à zéro à minuit, heure de Paris.</li>
-        <li>L'application affiche alors les jours déjà chargés et indique que la période est incomplète.</li>
+        <li>Le site affiche les appels restants (<code>GET /api/budget?pointId=</code>, qui n'appelle pas conso.boris.sh) et limite le nombre de jours proposé à ce qu'ils permettent, compte tenu des jours déjà chargés : 21, 14 ou 7 jours sans rien en mémoire.</li>
+        <li>Quand il n'en reste plus, il renvoie vers l'import d'un fichier. Une demande déjà faite peut toutefois encore être servie par le cache du relais.</li>
       </ul>
 
       <h3>Rythme des appels et pause</h3>
@@ -291,6 +292,7 @@
         <tr><td><code>PRM_DAILY_LIMIT</code></td><td><code>3</code></td><td>Appels à conso.boris.sh par jour et par PRM. 3 est le maximum conseillé par conso.boris.sh.</td></tr>
         <tr><td><code>IP_DAILY_LIMIT</code></td><td><code>12</code></td><td>Appels par jour et par IP cliente.</td></tr>
         <tr><td><code>GLOBAL_DAILY_LIMIT</code></td><td><code>100</code></td><td>Appels par jour pour tout le relais.</td></tr>
+        <tr><td><code>STATE_DIR</code></td><td>volume Railway</td><td>Dossier où enregistrer les compteurs du jour. Sans volume ni valeur, ils restent en mémoire et repartent à zéro à chaque redémarrage.</td></tr>
         <tr><td><code>MIN_INTERVAL</code></td><td><code>2</code></td><td>Secondes entre deux appels.</td></tr>
         <tr><td><code>BLOCK_PAUSE_HOURS</code></td><td><code>24</code></td><td>Durée de la pause générale après un blocage, en heures.</td></tr>
         <tr><td><code>CACHE_DAYS</code></td><td><code>7</code></td><td>Conservation d'une réponse complète, en jours.</td></tr>
@@ -303,7 +305,7 @@
       <p>Le relais expose aussi <code>/healthz</code>, qui répond <code>OptiWatt relay OK</code>. Railway s'en sert pour vérifier que le service tourne.</p>
 
       <h3>Limite connue</h3>
-      <p>Le cache et les quotas réduisent fortement le risque, mais toutes les requêtes partent toujours de la même IP. Le plafond de 100 appels par jour est une estimation prudente : conso.boris.sh ne publie pas de seuil par IP. Les compteurs vivent en mémoire et repartent à zéro si le relais redémarre. La parade serait que chacun lance le relais sur sa propre machine (<code>python server/main.py</code>, puis <code>http://localhost:8787</code> comme URL du relais), pour que les appels partent de sa propre connexion.</p>
+      <p>Le cache et les quotas réduisent fortement le risque, mais toutes les requêtes partent toujours de la même IP. Le plafond de 100 appels par jour est une estimation prudente : conso.boris.sh ne publie pas de seuil par IP. Railway ne garantit pas non plus que l'IP du relais lui soit réservée : un abus commis par un autre de ses clients pourrait la faire bloquer. La parade serait que chacun lance le relais sur sa propre machine (<code>python server/main.py</code>, puis <code>http://localhost:8787</code> comme URL du relais), pour que les appels partent de sa propre connexion.</p>
 
       <h2 id="deploiement">12. Déployer sa propre instance</h2>
       <h3>Le site (GitHub Pages)</h3>

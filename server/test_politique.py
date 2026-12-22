@@ -74,3 +74,36 @@ def test_duree_de_cache():
     assert politique.cache_ttl(200, b"{}", D, F) == retry
     assert politique.cache_ttl(401, b"{}", D, F) == retry
     assert politique.cache_ttl(502, b"{}", D, F) == politique.SERVER_ERROR_TTL
+
+
+def test_compteurs_et_pause_survivent_au_redemarrage(tmp_path):
+    f = str(tmp_path / "compteurs.json")
+    p = politique.Politique(f)
+    for _ in range(politique.PRM_DAILY_LIMIT):
+        p.reserve("12345678901234", "1.2.3.4", NOON)
+    text = open(f).read()
+    assert "12345678901234" not in text and "1.2.3.4" not in text
+    assert refus(politique.Politique(f), "12345678901234", "autre", NOON).code == "quota_prm"
+    p.record(403, True, None, NOON)
+    assert refus(politique.Politique(f), "b", "autre", NOON).code == "pause"
+    politique.Politique(f).reserve("12345678901234", "1.2.3.4", NOON + 25 * 3600)  # le lendemain
+
+
+def test_fichier_illisible_ou_dossier_absent(tmp_path):
+    f = tmp_path / "compteurs.json"
+    f.write_text("{")
+    politique.Politique(str(f)).reserve("a", "ip", NOON)
+    politique.Politique(str(tmp_path / "absent" / "c.json")).reserve("a", "ip", NOON)
+
+
+def test_budget(monkeypatch):
+    p = politique.Politique()
+    p.reserve("a", "ip", NOON)
+    b = p.budget("a", "ip", NOON)
+    assert b["prm"] == {"restant": 2, "limite": 3} and b["relais"]["restant"] == 99 and b["possible"] == 2
+    assert b["remise_a_zero_s"] == 12 * 3600
+    assert p.budget(None, "ip", NOON)["possible"] == 3
+    monkeypatch.setattr(politique, "GLOBAL_DAILY_LIMIT", 2)
+    assert p.budget("a", "ip", NOON)["possible"] == 1
+    p.record(403, True, None, NOON)
+    assert p.budget("a", "ip", NOON)["possible"] == 0

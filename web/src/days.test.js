@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { apiRange, parseTimestamp } from './data.js';
-import { addDays, missingChunks, pointsOf } from './days.js';
+import { addDays, missingChunks, pointsOf, reachableDays } from './days.js';
 
 const TODAY = '2026-12-22';
 const curve = ({ dateDebut, dateFin }) => {
@@ -43,5 +43,17 @@ describe('addDays / pointsOf', () => {
     expect(Object.keys(addDays({}, curve(range).slice(0, 60), range, TODAY))).toEqual(['2026-12-20']);
     const old = { dateDebut: '2026-12-01', dateFin: '2026-12-03' };
     expect(Object.keys(addDays({}, curve(old).slice(0, 48), old, TODAY))).toEqual(['2026-12-01', '2026-12-02']);
+  });
+});
+
+describe('reachableDays', () => {
+  it('7 jours par appel, davantage avec les jours déjà chargés', () => {
+    expect([0, 1, 2, 3].map((calls) => reachableDays({}, TODAY, calls))).toEqual([0, 7, 14, 21]);
+    const range = { dateDebut: '2026-12-01', dateFin: TODAY };
+    const days = addDays({}, curve(range), range, TODAY);
+    expect(reachableDays(days, TODAY, 0)).toBe(21);
+    expect(reachableDays(days, '2026-12-23', 0)).toBe(0);
+    expect(reachableDays(days, '2026-12-23', 1)).toBe(22);
+    expect(reachableDays(days, '2026-12-23', 3)).toBe(30);
   });
 });
