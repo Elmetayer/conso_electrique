@@ -6,10 +6,11 @@ l'absence d'en-têtes CORS, tout en restant « bon citoyen » vis-à-vis du serv
 - seuls GET /api/<type> vers les types Conso API sont relayés ;
 - CORS limité aux origines de ALLOWED_ORIGINS ;
 - User-Agent identifiant OptiWatt, comme le demande conso.boris.sh ;
-- cache mémoire : une même requête (type + paramètres + token) n'est envoyée
-  qu'une fois toutes les CACHE_HOURS heures ; au plus CACHE_MAX_ENTRIES entrées,
+- cache mémoire : une même requête (type + paramètres + token) n'est pas renvoyée tant
+  que sa réponse, erreur comprise, est en cache ; au plus CACHE_MAX_ENTRIES entrées,
   les plus anciennes étant supprimées en premier ;
-- limite de RATE_LIMIT requêtes amont par heure et par IP cliente ;
+- quotas par jour (PRM, IP cliente, relais entier), appels un par un et espacés, pause
+  générale en cas de blocage : voir politique.py ; GET /api/budget?pointId= donne le reste du jour ;
 - une page de blocage (HTML Cloudflare) est convertie en erreur JSON explicite.
 
 Il sert le déséquilibre du système publié par RTE sur ENTSO-E, avec le prix de règlement
@@ -20,13 +21,15 @@ Origin (objets connectés) : elle ne sert qu'une donnée publique. Il sert aussi
 lus sur la plateforme ENTSO-E avec le token ENTSOE_TOKEN (voir marche.py) :
 mis en cache par mois, 30 jours pour un mois terminé, 1 heure sinon.
 
-Aucune donnée n'est écrite sur disque ni journalisée (ni PRM, ni token).
+Rien n'est journalisé, et aucune mesure, aucun PRM ni token n'est écrit sur disque : seuls les
+compteurs du jour le sont, sous forme d'empreintes, s'il y a un volume.
 Bibliothèque standard uniquement.
 """
 
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -40,15 +43,14 @@ from datetime import date, datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 
 import marche
+import politique
 import reseau
 
 UPSTREAM = os.environ.get("UPSTREAM", "https://conso.boris.sh")
 ALLOWED_ORIGINS = {o.strip() for o in os.environ.get(
     "ALLOWED_ORIGINS", "https://elmetayer.github.io,http://localhost:5173,http://localhost:4173").split(",") if o.strip()}
 USER_AGENT = os.environ.get("USER_AGENT", "OptiWatt-relay/0.1 (+https://github.com/Elmetayer/conso_electrique)")
-CACHE_HOURS = float(os.environ.get("CACHE_HOURS", "12"))
 CACHE_MAX_ENTRIES = int(os.environ.get("CACHE_MAX_ENTRIES", "1000"))  # ~15 Ko/entrée -> ~15 Mo
-RATE_LIMIT = int(os.environ.get("RATE_LIMIT", "30"))
 TYPES = {
     "index_consommation", "index_production", "consommation_quotidienne", "production_quotidienne",
     "puissance_conso_max_quotidienne", "courbe_de_charge_consommation", "courbe_de_charge_production",
@@ -59,7 +61,8 @@ MARKET_MAX_MONTHS = 37
 LIVE_MINUTES = float(os.environ.get("DESEQUILIBRE_CACHE_MIN", "10"))  # cache de /api/desequilibre/dernier
 PATH_RE = re.compile(r"^/api/([a-z_]+)$")
 
-_cache: OrderedDict[str, tuple[float, int, bytes]] = OrderedDict()  # ordre d'insertion = du plus ancien au plus récent
+_cache: OrderedDict[str, tuple[float, int, bytes]] = OrderedDict()  # clé -> (expiration, statut, corps), du plus ancien au plus récent
+_politique = politique.Politique(os.path.join(politique.STATE_DIR, "compteurs.json") if politique.STATE_DIR else None)
 _hits: dict[str, list[float]] = {}
 _prices: dict[str, tuple[float, list]] = {}  # mois 'AAAA-MM' -> (horodatage, points)
 _imbalance: dict[str, tuple[float, list]] = {}  # idem pour le déséquilibre (ENTSO-E)
@@ -71,24 +74,27 @@ def cache_key(api_type: str, query: str, auth: str) -> str:
     return hashlib.sha256(f"{api_type}?{query}|{auth}".encode()).hexdigest()
 
 
-def cache_store(key: str, status: int, body: bytes, now: float) -> None:
+def cache_store(key: str, status: int, body: bytes, now: float, ttl: float) -> None:
     """Ajoute une réponse, purge les entrées expirées puis applique le plafond."""
-    ttl = CACHE_HOURS * 3600
     with _lock:
         _cache.pop(key, None)
-        _cache[key] = (now, status, body)
-        while _cache:  # les plus anciennes sont en tête
-            oldest_key, (ts, _, _) = next(iter(_cache.items()))
-            if now - ts >= ttl or len(_cache) > CACHE_MAX_ENTRIES:
-                del _cache[oldest_key]
-            else:
-                break
+        _cache[key] = (now + ttl, status, body)
+        for k in [k for k, (expires, _, _) in _cache.items() if now >= expires]:
+            del _cache[k]
+        while len(_cache) > CACHE_MAX_ENTRIES:
+            _cache.popitem(last=False)
+
+
+def cache_get(key: str, now: float) -> tuple[int, bytes] | None:
+    with _lock:
+        hit = _cache.get(key)
+    return hit[1:] if hit and now < hit[0] else None
 
 
 def allow_request(client: str, now: float | None = None, limit: int | None = None) -> bool:
-    """Fenêtre glissante d'une heure par IP cliente."""
+    """Fenêtre glissante d'une heure par IP cliente (routes ENTSO-E)."""
     now = now or time.time()
-    limit = RATE_LIMIT if limit is None else limit
+    limit = MARKET_RATE_LIMIT if limit is None else limit
     with _lock:
         hits = [t for t in _hits.get(client, []) if now - t < 3600]
         if len(hits) >= limit:
@@ -100,23 +106,51 @@ def allow_request(client: str, now: float | None = None, limit: int | None = Non
 
 
 def fetch_upstream(api_type: str, query: str, auth: str) -> tuple[int, bytes]:
+    """Un seul appel à conso.boris.sh, sans nouvelle tentative. À n'appeler que par relay()."""
     req = urllib.request.Request(
         f"{UPSTREAM}/api/{api_type}?{query}",
         headers={"Authorization": auth, "Accept": "application/json", "User-Agent": USER_AGENT},
     )
     try:
         with urllib.request.urlopen(req, timeout=60) as res:
-            return res.status, res.read()
+            status, body = res.status, res.read()
+        _politique.record(status, False, None, time.time())
+        return status, body
     except urllib.error.HTTPError as e:
-        body = e.read()
+        body, blocked = e.read(), False
         if body.lstrip()[:1] not in (b"{", b"["):  # page HTML (pare-feu Cloudflare, erreur proxy…)
-            blocked = b"Attention Required" in body or b"blocked" in body
+            blocked = e.code == 403 or b"Attention Required" in body or b"blocked" in body
             message = ("Requête bloquée par le pare-feu de conso.boris.sh (IP du relais bloquée)"
                        if blocked else f"Réponse inattendue de conso.boris.sh (HTTP {e.code})")
             body = json.dumps({"status": e.code, "message": message, "upstream_blocked": blocked}).encode()
+        _politique.record(e.code, blocked, e.headers.get("Retry-After"), time.time())
         return e.code, body
-    except (urllib.error.URLError, TimeoutError) as e:
+    except (OSError, http.client.HTTPException) as e:  # URLError et TimeoutError compris
+        _politique.record(502, False, None, time.time())
         return 502, json.dumps({"status": 502, "message": f"conso.boris.sh injoignable ({e})"}).encode()
+
+
+def relay(api_type: str, query: str, auth: str, client: str) -> tuple[int, bytes, str]:
+    """Réponse du cache, sinon de conso.boris.sh si les règles d'appel le permettent (politique.Refus sinon)."""
+    prm, debut, fin = politique.parse_query(api_type, query, time.time())
+    query = politique.canonical_query(prm, debut, fin)
+    key = cache_key(api_type, query, auth)
+    hit = cache_get(key, time.time())
+    if hit:
+        return *hit, "HIT"
+    if not _politique.turn.acquire(timeout=politique.QUEUE_TIMEOUT):
+        raise politique.Refus(503, "file", "Trop de demandes en attente sur le relais, réessayez dans quelques minutes", 300)
+    try:
+        hit = cache_get(key, time.time())  # la même demande a pu aboutir pendant l'attente
+        if hit:
+            return *hit, "HIT"
+        _politique.reserve(prm, client, time.time())
+        _politique.wait_turn()
+        status, body = fetch_upstream(api_type, query, auth)
+        cache_store(key, status, body, time.time(), politique.cache_ttl(status, body, debut, fin))
+        return status, body, "MISS"
+    finally:
+        _politique.turn.release()
 
 
 def price_ttl(month: str, today: date) -> float:
@@ -203,7 +237,7 @@ class Handler(BaseHTTPRequestHandler):
                 "Access-Control-Allow-Methods": "GET, OPTIONS",
                 "Access-Control-Allow-Headers": "Authorization, Accept",
                 "Access-Control-Max-Age": "86400",
-                "Access-Control-Expose-Headers": "X-OptiWatt-Cache",
+                "Access-Control-Expose-Headers": "X-OptiWatt-Cache, Retry-After",
                 "Vary": "Origin",
             }
         return None
@@ -247,6 +281,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_prices(url.query, cors)
         if url.path in ("/api/desequilibre", "/api/desequilibre/brut"):
             return self._serve_imbalance(url.path, url.query, cors)
+        if url.path == "/api/budget":
+            return self._serve_budget(url.query, cors)
         m = PATH_RE.match(url.path)
         if not m or m.group(1) not in TYPES:
             return self._json(404, "Type de données inconnu", cors)
@@ -254,21 +290,24 @@ class Handler(BaseHTTPRequestHandler):
         if not auth.startswith("Bearer "):
             return self._json(400, "En-tête 'Authorization' manquant", cors)
 
-        key = cache_key(m.group(1), url.query, auth)
-        now = time.time()
-        with _lock:
-            hit = _cache.get(key)
-        if hit and now - hit[0] < CACHE_HOURS * 3600:
-            return self._send(hit[1], hit[2], cors, cache="HIT")
-
         client = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
-        if not allow_request(client, now):
-            return self._json(429, f"Limite de {RATE_LIMIT} requêtes par heure atteinte, réessayez plus tard", cors)
+        try:
+            status, body, origin = relay(m.group(1), url.query, auth, client)
+        except politique.Refus as e:
+            headers = dict(cors)
+            if e.retry_after:
+                headers["Retry-After"] = str(e.retry_after)
+            return self._send(e.status, json.dumps({"status": e.status, "code": e.code, "message": str(e)}).encode(), headers)
+        self._send(status, body, cors, cache=origin)
 
-        status, body = fetch_upstream(m.group(1), url.query, auth)
-        if status == 200:
-            cache_store(key, status, body, now)
-        self._send(status, body, cors, cache="MISS")
+
+    def _serve_budget(self, query: str, cors: dict[str, str]):
+        """Appels à conso.boris.sh encore possibles aujourd'hui (aucun appel n'est fait)."""
+        prm = parse_qs(query).get("pointId", [""])[0]
+        if prm and not re.fullmatch(r"[0-9]{14}", prm):
+            return self._json(400, "Le PRM (pointId) compte 14 chiffres", cors)
+        client = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+        self._send(200, json.dumps(_politique.budget(prm or None, client, time.time())).encode(), cors)
 
 
     def _serve_prices(self, query: str, cors: dict[str, str]):
@@ -340,6 +379,7 @@ def main():
     port = int(os.environ.get("PORT", "8787"))
     print(f"OptiWatt relay sur le port {port} — origines autorisées : {', '.join(sorted(ALLOWED_ORIGINS))}"
           f" — prix ENTSO-E : {'activés' if ENTSOE_TOKEN else 'non configurés'}"
+          f" — compteurs : {'enregistrés' if politique.STATE_DIR else 'en mémoire seulement'}"
           f" — déséquilibre (ENTSO-E) : {'activé' if reseau.configured() else 'non configuré'}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
 

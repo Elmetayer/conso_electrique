@@ -28,14 +28,21 @@ Navigateur ──► GitHub Pages (web/, site statique)
 
 L'import CSV n'utilise pas le relais : il est traité entièrement dans le navigateur.
 
-## Le relais : cache et limite
+## Le relais : règles d'appel à conso.boris.sh
 
-Pour ménager le quota Enedis, partagé par tous les utilisateurs de conso.boris.sh, et ne pas faire bloquer son IP :
+Tous les visiteurs passent par l'unique IP du relais, et conso.boris.sh bloque les IP abusives sans avertissement ni déblocage. Le relais applique donc ses [règles d'usage](https://conso.boris.sh/blocage-ip/) (`server/politique.py`) :
 
-- **Cache de 12 h par requête.** Une réponse réussie est gardée en mémoire 12 h. La clé est l'empreinte (SHA-256) du type de données, des paramètres (PRM, dates) et du token. Redemander exactement la même chose pendant ce délai ne génère aucun appel à Enedis (en-tête `X-OptiWatt-Cache: HIT`). Les erreurs ne sont pas mises en cache. Le cache vit dans la RAM du conteneur Railway et contient au plus 1 000 réponses (~15 Mo) : au-delà, les plus anciennes sont supprimées en premier.
-- **30 requêtes par heure et par IP.** Chaque adresse IP cliente peut déclencher au plus 30 appels réels vers conso.boris.sh sur une heure glissante. Les réponses servies par le cache ne sont pas comptées. Au-delà, le relais répond `429` sans contacter conso.boris.sh.
+- **3 appels par jour et par PRM**, erreurs comprises, quelle que soit l'IP du visiteur. S'y ajoutent 12 appels par jour et par IP cliente, et 100 par jour pour tout le relais. Au-delà, le relais répond `429` sans contacter conso.boris.sh.
+- **Un seul appel à la fois**, espacés d'au moins 2 secondes, sans nouvelle tentative automatique.
+- **Pause générale** de 24 h si conso.boris.sh bloque l'IP, d'une heure au moins s'il répond `429`.
+- **Cache** : 7 jours pour une réponse complète, 4 h s'il manque des jours ou si la requête est refusée (4xx), 1 h pour une panne (5xx). Il vit dans la RAM du conteneur Railway et contient au plus 1 000 réponses (~15 Mo).
+- **Requêtes invalides** (PRM, dates, plus de 7 jours) refusées sans être transmises.
 
-Ces valeurs se règlent avec les variables `CACHE_HOURS`, `CACHE_MAX_ENTRIES` et `RATE_LIMIT`. Le détail est dans la [documentation](https://elmetayer.github.io/conso_electrique/docs.html#relais).
+De son côté, le site garde les jours déjà chargés et ne demande que ceux qui manquent. 30 jours se chargent donc en deux fois (21 jours, puis le reste le lendemain), et un appel par jour suffit ensuite.
+
+`GET /api/budget?pointId=` donne les appels restants du jour. Le site les affiche et limite la durée proposée à ce qu'ils permettent.
+
+Les compteurs survivent aux redémarrages si le service Railway a un volume (n'importe quel point de montage, détecté par `RAILWAY_VOLUME_MOUNT_PATH`). Sans volume, ils repartent à zéro. Le cache est toujours en mémoire. Les réglages sont dans la [documentation](https://elmetayer.github.io/conso_electrique/docs.html#relais).
 
 ## Démarrage rapide
 

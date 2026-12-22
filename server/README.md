@@ -1,6 +1,7 @@
 # Relais Python OptiWatt (Railway)
 
-Relaie `GET /api/<type>` vers conso.boris.sh avec CORS, cache (12 h) et limite par IP.
+Relaie `GET /api/<type>` vers conso.boris.sh avec CORS, cache et quotas par jour
+(règles d'appel dans `politique.py`, d'après https://conso.boris.sh/blocage-ip/).
 Sert aussi `GET /api/prix_day_ahead?debut=AAAA-MM-JJ&fin=AAAA-MM-JJ` : prix day-ahead France
 et consommation France réalisée (pour pondérer le prix moyen du marché),
 au pas de 15 min, lues sur ENTSO-E (`marche.py`) et mises en cache par mois, ainsi que
@@ -13,7 +14,8 @@ python main.py                 # http://localhost:8787
 python -m pytest               # tests
 ```
 
-Variables d'environnement : `ALLOWED_ORIGINS`, `CACHE_HOURS` (12), `CACHE_MAX_ENTRIES` (1000), `RATE_LIMIT` (30/h/IP),
+Variables d'environnement : `ALLOWED_ORIGINS`, `PRM_DAILY_LIMIT` (3), `IP_DAILY_LIMIT` (12), `GLOBAL_DAILY_LIMIT` (100),
+`STATE_DIR` (dossier des compteurs du jour ; par défaut le volume Railway, s'il existe), `MIN_INTERVAL` (2 s), `BLOCK_PAUSE_HOURS` (24), `CACHE_DAYS` (7), `RETRY_HOURS` (4), `CACHE_MAX_ENTRIES` (1000),
 `ENTSOE_TOKEN` (token API ENTSO-E, active les prix de gros et `/api/desequilibre`),
 `MARKET_RATE_LIMIT` (60 mois/h/IP), `DESEQUILIBRE_CACHE_MIN` (10), `PORT` (fourni par Railway).
 

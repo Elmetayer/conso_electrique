@@ -1,6 +1,7 @@
 import './style.css';
-import { aggregate, apiRange, isoDay, marginals, mergePoints, parseEnedisCsv, splitRange, stepMinutes, summarize, toCsv } from './data.js';
-import { fetchLoadCurve } from './api.js';
+import { aggregate, apiRange, isoDay, marginals, mergePoints, parseEnedisCsv, stepMinutes, summarize, toCsv } from './data.js';
+import { fetchBudget, fetchLoadCurve } from './api.js';
+import { addDays, missingChunks, pointsOf, reachableDays } from './days.js';
 import { COMPARE_COLORS, ECO_COLORS, ECO_LABELS, batteryProfileChart, compareProfileChart, batteryWeekChart, capturedChart, coverageChart, lifetimeChart, sweepChart, dailyCostChart, exportCsv, exportPng, exportSvg, longHeatmap, monthHeatmap, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
 import { demoPoints } from './demo.js';
 import { compareProfile, comparePoints, demoPointsB } from './compare.js';
@@ -38,30 +39,51 @@ const cache = {
   set(key, value) { try { sessionStorage.setItem(key, JSON.stringify(value)); } catch { /* quota */ } },
 };
 
+const DAYS_KEY = 'optiwatt.jours|';
+/** Jours déjà chargés pour ce PRM, sur l'appareil ou pendant la session. */
+const loadedDays = (prm) => ({ ...cache.get(DAYS_KEY + prm), ...store.get(DAYS_KEY + prm) });
+/** Efface de l'appareil les mesures gardées par fetchCurve (case « Mémoriser » décochée). */
+function forgetDays() {
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith(DAYS_KEY)) localStorage.removeItem(k);
+  } catch { /* stockage indisponible */ }
+}
+
 /**
- * Courbe de charge d'un PRM sur [dateDebut, dateFin[ : tranches de 7 jours au plus (limite de l'API), appelées
- * l'une après l'autre (jamais en parallèle, pour ménager le quota partagé de conso.boris.sh), chacune gardée
- * en cache pendant la session.
+ * Courbe de charge d'un PRM sur [dateDebut, dateFin[. Seuls les jours pas encore chargés sont demandés, par
+ * tranches de 7 jours au plus, l'une après l'autre : conso.boris.sh n'admet que 1 à 3 appels par jour et par PRM.
+ * Si un appel est refusé, on s'arrête là et on renvoie les jours disponibles, avec la raison dans `origin`.
+ * Les jours chargés sont gardés sur l'appareil si « Mémoriser » est coché, sinon pendant la session.
  */
 async function fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus = () => {} }) {
-  const chunks = splitRange(dateDebut, dateFin, 7);
+  const key = DAYS_KEY + prm;
+  const today = new Date().toLocaleDateString('sv-SE');
+  const kept = document.getElementById('api-form').remember.checked ? store : cache;
+  let days = loadedDays(prm);
+  const chunks = missingChunks(days, dateDebut, dateFin);
   const series = [];
-  let calls = 0; let relayHits = 0;
+  let calls = 0; let relayHits = 0; let stopped = null;
   for (const [i, c] of chunks.entries()) {
-    const key = `optiwatt.cache|${prm}|${c.dateDebut}|${c.dateFin}`;
-    const cached = cache.get(key);
-    if (cached) { series.push(cached.map((p) => ({ t: new Date(p.t), v: p.v }))); continue; }
     onStatus(chunks.length > 1 ? `Récupération des données… (tranche ${i + 1} sur ${chunks.length})` : 'Récupération des données…');
-    const pts = await fetchLoadCurve({ prm, token, dateDebut: c.dateDebut, dateFin: c.dateFin, baseUrl: proxy });
-    calls += 1;
-    if (pts.fromRelayCache) relayHits += 1;
-    cache.set(key, pts);
-    series.push(pts);
+    try {
+      const pts = await fetchLoadCurve({ prm, token, dateDebut: c.dateDebut, dateFin: c.dateFin, baseUrl: proxy });
+      calls += 1;
+      if (pts.fromRelayCache) relayHits += 1;
+      series.push(pts);
+      days = addDays(days, pts, c, today);
+      kept.set(key, days);
+    } catch (err) {
+      stopped = err;
+      break;
+    }
   }
-  const origin = !calls ? ' — issues du cache de la session, aucun nouvel appel'
+  const points = mergePoints([pointsOf(days, dateDebut, dateFin), ...series]);
+  if (!points.length) throw stopped ?? new Error('Aucune donnée sur cette période (Enedis publie les données de la veille chaque matin).');
+  const origin = stopped ? ` — période incomplète : ${stopped.message}`
+    : !calls ? ' — déjà chargées, aucun nouvel appel'
     : relayHits === calls ? ' — servies par le cache du relais, sans nouvel appel à Enedis'
-    : chunks.length > 1 ? ` — ${calls} appel${calls > 1 ? 's' : ''} au relais` : '';
-  return { points: mergePoints(series), origin };
+    : chunks.length > 1 ? ` — ${calls} appels au relais` : '';
+  return { points, origin, partial: Boolean(stopped) };
 }
 
 // ---------- Onglets ----------
@@ -692,13 +714,14 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
     const btn = cForm.querySelector('[type=submit]');
     btn.disabled = true;
     try {
-      const { points, origin } = await fetchCurve({ prm, token, proxy: relayUrl(), dateDebut: s.from, dateFin, onStatus: cStatus });
+      const { points, origin, partial } = await fetchCurve({ prm, token, proxy: relayUrl(), dateDebut: s.from, dateFin, onStatus: cStatus });
       setCompare(points, `PRM ${prm}`);
-      cStatus(`PRM B : ${points.length} mesures (${s.from} → ${dateFin})${origin}.`, 'ok');
+      cStatus(`PRM B : ${points.length} mesures (${s.from} → ${dateFin})${origin}.`, partial ? 'error' : 'ok');
     } catch (err) {
       cStatus(err.message, 'error');
     } finally {
       btn.disabled = false;
+      refreshBudget();
     }
   });
   cForm.file.addEventListener('change', async () => {
@@ -892,6 +915,48 @@ const apiPanel = makePanel(document.getElementById('panel-api'), {
   for (const name of ['cap', 'agg', 'step', 'metric']) apiForm[name].addEventListener('change', () => apiPanel.render());
 })();
 
+// ---------- Budget d'appels du jour ----------
+let budget = null;
+/** Affiche les appels restants et limite la durée proposée à ce qu'ils permettent. */
+function showBudget() {
+  const el = apiForm.querySelector('[data-budget]');
+  el.hidden = !budget;
+  let max = 30;
+  if (budget) {
+    const prm = apiForm.prm.value.trim();
+    const { possible, pause_s: pause, relais, visiteur } = budget;
+    const reach = apiForm.end.value ? reachableDays(loadedDays(prm), apiForm.end.value, possible) : 0;
+    max = reach || 7;
+    const left = (q, who) => `${+q.restant} sur ${+q.limite} pour ${who}`;
+    const parts = [budget.prm && left(budget.prm, 'ce PRM'), left(relais, 'tout le site')].filter(Boolean);
+    if (visiteur.restant < (budget.prm?.restant ?? possible)) parts.push(left(visiteur, 'ta connexion'));
+    const outlook = reach ? `Tu peux afficher jusqu'à <strong>${reach} jour${reach > 1 ? 's' : ''}</strong>.`
+      : `${pause ? `Les appels sont suspendus par précaution pendant encore ${Math.ceil(pause / 3600)} h.` : "Plus de nouvel appel possible aujourd'hui."} Tu peux passer par l'<a href="#import" data-go-import>import d'un fichier Enedis</a>, ou revenir ${pause ? 'plus tard' : 'demain'}.`;
+    el.innerHTML = `Appels restants aujourd'hui : ${parts.join(', ')}. ${outlook}`;
+    el.dataset.kind = reach ? '' : 'error';
+  }
+  apiForm.days.max = max; // le navigateur ramène la valeur au maximum si besoin
+  apiForm.daysOut.value = apiForm.days.value;
+}
+let budgetRequest = 0;
+async function refreshBudget() {
+  const prm = apiForm.prm.value.trim();
+  const id = ++budgetRequest;
+  const b = await fetchBudget({ prm: /^\d{14}$/.test(prm) ? prm : '', baseUrl: relayUrl() });
+  if (id !== budgetRequest) return; // une demande plus récente est partie
+  budget = b;
+  showBudget();
+}
+apiForm.querySelector('[data-budget]').addEventListener('click', (e) => {
+  if (!e.target.closest('[data-go-import]')) return;
+  e.preventDefault();
+  selectTab('tab-csv');
+});
+apiForm.prm.addEventListener('change', refreshBudget);
+apiForm.proxy.addEventListener('change', refreshBudget);
+apiForm.end.addEventListener('change', showBudget);
+refreshBudget();
+
 apiForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const prm = apiForm.prm.value.trim();
@@ -902,17 +967,19 @@ apiForm.addEventListener('submit', async (e) => {
   store.set(STORE_KEY, apiForm.remember.checked
     ? { prm, token, cap: +apiForm.cap.value, proxy }
     : { cap: +apiForm.cap.value, proxy });
+  if (!apiForm.remember.checked) forgetDays();
 
   const btn = apiForm.querySelector('[type=submit]');
   btn.disabled = true;
   try {
-    const { points, origin } = await fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus: (m) => apiPanel.status(m) });
+    const { points, origin, partial } = await fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus: (m) => apiPanel.status(m) });
     apiPanel.setPoints(points, { label: `PRM ${prm}` });
-    apiPanel.status(`${points.length} mesures (${dateDebut} → ${dateFin})${origin}.`, 'ok');
+    apiPanel.status(`${points.length} mesures (${dateDebut} → ${dateFin})${origin}.`, partial ? 'error' : 'ok');
   } catch (err) {
     apiPanel.status(err.message, 'error');
   } finally {
     btn.disabled = false;
+    refreshBudget();
   }
 });
 
