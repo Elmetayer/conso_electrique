@@ -64,7 +64,7 @@
         <label>Jusqu'au (exclu)
           <input name="end" type="date" required />
         </label>
-        <label class="check span-2"><input name="remember" type="checkbox" /> Mémoriser le PRM et le token sur cet appareil</label>
+        <label class="check span-2"><input name="remember" type="checkbox" /> Mémoriser le PRM, le token et les jours déjà chargés sur cet appareil</label>
         <details class="span-2">
           <summary>Paramètres avancés</summary>
           <label>URL du relais
@@ -268,7 +268,7 @@
         </details>
       </div>
       <aside class="card note">
-        <strong>Bon usage de l'API</strong> — Enedis ne met à jour les données qu'une fois par jour et le quota est partagé par tous les utilisateurs de conso.boris.sh. Une requête par jour suffit : les résultats sont gardés en cache (12 h sur le relais, et pendant la session dans votre navigateur). La courbe de charge est limitée à 7 jours par appel : au-delà, l'application enchaîne plusieurs appels (5 pour 30 jours).
+        <strong>Bon usage de l'API</strong> — Enedis ne met à jour les données qu'une fois par jour et le quota est partagé par tous les utilisateurs de conso.boris.sh. Le relais limite donc chaque PRM à 3 appels par jour, de 7 jours de données chacun. L'application ne demande que les jours qui manquent : 30 jours se chargent en deux fois (21 jours, puis le reste le lendemain), à condition de cocher « Mémoriser ». Ensuite, un appel par jour suffit.
       </aside>
     </section>
 

@@ -5,6 +5,7 @@ export const DEFAULT_API = 'https://conso.boris.sh';
 
 /**
  * Récupère la courbe de charge (puissance moyenne par pas de 30 min, en W).
+ * Tableau vide si Enedis n'a pas de mesure sur la période.
  * @param {{prm: string, token: string, dateDebut: string, dateFin: string, baseUrl?: string}} p
  */
 export async function fetchLoadCurve({ prm, token, dateDebut, dateFin, baseUrl }) {
@@ -27,6 +28,7 @@ export async function fetchLoadCurve({ prm, token, dateDebut, dateFin, baseUrl }
   try { body = await res.json(); } catch { /* corps non JSON */ }
 
   if (!res.ok) {
+    if (body?.code) throw new Error(body.message); // refus du relais lui-même : le message suffit
     const detail = body?.message ? ` (${body.message})` : '';
     const messages = {
       400: 'Requête invalide : vérifiez le PRM (14 chiffres) et les dates',
@@ -39,6 +41,5 @@ export async function fetchLoadCurve({ prm, token, dateDebut, dateFin, baseUrl }
 
   const { points } = parseApiResponse(body);
   points.fromRelayCache = res.headers.get('X-OptiWatt-Cache') === 'HIT';
-  if (!points.length) throw new Error('Aucune donnée sur cette période (Enedis publie les données de la veille chaque matin).');
   return points;
 }
