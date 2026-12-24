@@ -19,7 +19,7 @@ const TARIFF_KEY = 'optiwatt.tarif'; // tarif saisi : { kind, base, hp, hc, rang
 const TENSION_SORT_KEY = 'optiwatt.tri-tension'; // classement du tableau des demi-heures en tension
 const THRESHOLD_KEY = 'optiwatt.seuil'; // seuil de déficit (MW) de la section Tension réseau
 const COMPARE_VIEW_KEY = 'optiwatt.vue-comparaison'; // vue de la comparaison de deux PRM (side, delta, profile)
-const COMPARE_API_MAX_DAYS = 31; // au-delà, le PRM B se charge par fichier (quota partagé de conso.boris.sh)
+const COMPARE_API_MAX_DAYS = 30; // par l'API, B se charge sur les 30 derniers jours de la période de A au plus
 const panels = [];
 const ENV_PROXY = import.meta.env.VITE_PROXY_URL ?? '';
 /** URL du relais (paramètres avancés de l'onglet API, sinon celle de la configuration du site). */
@@ -705,18 +705,28 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
     if (!/^\d{14}$/.test(prm)) { cStatus('Le numéro de PRM compte 14 chiffres.', 'error'); return; }
     const token = cForm.token.value.trim() || document.getElementById('api-form').token.value.trim();
     if (!token) { cStatus('Indique le token conso.boris.sh du PRM B.', 'error'); return; }
-    const s = summarize(state.points);
-    if (s.days > COMPARE_API_MAX_DAYS) {
-      cStatus(`La période de A dure ${s.days} jours : par l'API, le PRM B se charge sur ${COMPARE_API_MAX_DAYS} jours au plus. Importe plutôt le fichier Enedis du PRM B.`, 'error');
-      return;
-    }
-    const dateFin = isoDay(new Date(Date.parse(`${s.to}T00:00:00Z`) + 86_400_000));
     const btn = cForm.querySelector('[type=submit]');
     btn.disabled = true;
     try {
-      const { points, origin, partial } = await fetchCurve({ prm, token, proxy: relayUrl(), dateDebut: s.from, dateFin, onStatus: cStatus });
+      // Période de B : la fin de la période de A, sur autant de jours que le permettent la limite de l'API
+      // et les appels restants aujourd'hui pour ce PRM (seuls les jours pas encore chargés sont demandés)
+      const s = summarize(state.points);
+      const dateFin = isoDay(new Date(Date.parse(`${s.to}T00:00:00Z`) + 86_400_000)); // lendemain du dernier jour de A (exclu)
+      let n = Math.min(s.days, COMPARE_API_MAX_DAYS);
+      cStatus('Vérification des appels restants…');
+      const b = await fetchBudget({ prm, baseUrl: relayUrl() });
+      if (b) {
+        n = reachableDays(loadedDays(prm), dateFin, b.possible, n);
+        if (!n) {
+          cStatus(`${b.pause_s ? 'Les appels à conso.boris.sh sont suspendus par précaution pour quelques heures' : "Plus d'appel possible aujourd'hui pour ce PRM"} : importe plutôt le fichier Enedis du PRM B, ou reviens ${b.pause_s ? 'plus tard' : 'demain'}.`, 'error');
+          return;
+        }
+      }
+      const { dateDebut } = apiRange(dateFin, n);
+      const { points, origin, partial } = await fetchCurve({ prm, token, proxy: relayUrl(), dateDebut, dateFin, onStatus: cStatus });
       setCompare(points, `PRM ${prm}`);
-      cStatus(`PRM B : ${points.length} mesures (${s.from} → ${dateFin})${origin}.`, partial ? 'error' : 'ok');
+      const shorter = n < s.days ? ` B est chargé sur les ${n} derniers jours de la période de A (${n < Math.min(s.days, COMPARE_API_MAX_DAYS) ? "appels restants aujourd'hui" : `${COMPARE_API_MAX_DAYS} jours au plus par l'API`}) ; pour comparer toute la période, importe le fichier Enedis de B.` : '';
+      cStatus(`PRM B : ${points.length} mesures (${dateDebut} → ${dateFin})${origin}.${shorter}`, partial ? 'error' : 'ok');
     } catch (err) {
       cStatus(err.message, 'error');
     } finally {
