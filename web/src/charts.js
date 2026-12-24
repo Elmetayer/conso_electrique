@@ -10,8 +10,8 @@ const fmtDay = (iso) => {
   const d = new Date(`${iso}T00:00:00Z`);
   return `${WEEKDAYS[d.getUTCDay()]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 };
-/** En dessous de cette largeur (px), on est sur un téléphone tenu droit : étiquettes et marges réduites. */
-const NARROW = 480;
+/** Largeur de graphique (px) sous laquelle on est sur un téléphone tenu droit (deux cartes côte à côte sur ordinateur : 402 au moins). */
+const NARROW = 400;
 const fmtDayShort = (iso) => fmtDay(iso).slice(0, -5); // sans l'année
 const fmtMonth = (ym) => `${MONTHS[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 
