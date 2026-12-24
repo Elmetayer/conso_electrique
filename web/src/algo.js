@@ -142,6 +142,8 @@ function dpWidget() {
   const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'viz dp', role: 'img', 'aria-label': 'Tableau : heure de la journée en colonnes, énergie stockée dans la batterie en lignes' }, host);
   const cx = (t) => x0 + t * cw + cw / 2;
   const cy = (lv) => y0 + (TOY.levels - 1 - lv) * rh + rh / 2;
+  /** Sur téléphone le tableau défile dans son cadre : garde la colonne t en vue (sans effet s'il tient en entier). */
+  const follow = (t) => { host.scrollTo({ left: (cx(t) / W) * s.getBoundingClientRect().width - host.clientWidth / 2, behavior: REDUCED ? 'auto' : 'smooth' }); };
   // en-têtes : heure, prix spot et consommation de chaque créneau
   svg('text', { x: x0 - 8, y: 16, class: 'axis end head' }, s, 'créneau');
   svg('text', { x: x0 - 8, y: 34, class: 'axis end head' }, s, 'prix spot (€/MWh)');
@@ -224,6 +226,7 @@ function dpWidget() {
 
   const fillOne = () => {
     const [t, lv] = order[k++];
+    follow(t);
     links.innerHTML = '';
     clearTargets();
     for (const r of candidates(t, lv)) {
@@ -265,6 +268,7 @@ function dpWidget() {
     const pts = [];
     for (let t = 0; t <= T; t++) {
       const lv = SOL.path[t];
+      follow(t);
       cells[t][lv].g.classList.add('on-path');
       pts.push(`${cx(t)},${cy(lv)}`);
       pathG.innerHTML = '';

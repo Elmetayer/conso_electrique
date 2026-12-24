@@ -148,3 +148,12 @@ table.mini tr.total td { font-weight: 700; border-bottom: none; }
 .dp .axis.head { font-weight: 600; }
 .dp .axis.load { fill: var(--ink); }
 .dp .dec { font-size: 9.5px; }
+
+/* Téléphone : textes des schémas agrandis pour rester lisibles ; le tableau de l'étape 3, trop large, défile dans son cadre */
+@media (max-width: 640px) {
+  .algo-step, .algo-step.wide { grid-template-columns: minmax(0, 1fr); }
+  .step-text, .step-visual { min-width: 0; }
+  .viz:not(.dp) text { font-size: 15px; }
+  .dp-grid { overflow-x: auto; }
+  .viz.dp { min-width: 760px; }
+}

@@ -20,6 +20,8 @@ const TENSION_SORT_KEY = 'optiwatt.tri-tension'; // classement du tableau des de
 const THRESHOLD_KEY = 'optiwatt.seuil'; // seuil de déficit (MW) de la section Tension réseau
 const COMPARE_VIEW_KEY = 'optiwatt.vue-comparaison'; // vue de la comparaison de deux PRM (side, delta, profile)
 const COMPARE_API_MAX_DAYS = 30; // par l'API, B se charge sur les 30 derniers jours de la période de A au plus
+/** Largeur d'un graphique de .battery-grid : une demi-largeur, ou toute la largeur quand la grille passe sur une colonne. */
+const pairWidth = (width) => (window.matchMedia('(max-width: 760px)').matches ? width : width / 2);
 const panels = [];
 const ENV_PROXY = import.meta.env.VITE_PROXY_URL ?? '';
 /** URL du relais (paramètres avancés de l'onglet API, sinon celle de la configuration du site). */
@@ -497,7 +499,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
       const sweep = await runInWorker({ kind: 'sweep', points, params, capacities: [2, 4, 6, 8, 10, 12, 15], powerRatio: params.powerKW / params.capacityKWh },
         (p) => { note.textContent = `Calcul en cours… ${fmt(p * 100)} %`; });
       note.textContent = `Économie la 1re année selon la capacité (puissance = ${fmt(params.powerKW / params.capacityKWh, 2)} × capacité), ${params.pricing === 'tariff' ? 'à ton tarif' : 'au prix spot'}. Pointillés : capacité simulée.`;
-      panelEl.querySelector('[data-battery-sweep-chart]').replaceChildren(sweepChart(sweep, { width: (chartEl.clientWidth || 720) / 2, current: params.capacityKWh }));
+      panelEl.querySelector('[data-battery-sweep-chart]').replaceChildren(sweepChart(sweep, { width: pairWidth(chartEl.clientWidth || 720), current: params.capacityKWh }));
     } catch (err) { note.textContent = `Erreur de calcul : ${err.message}`; } finally { sweepBtn.disabled = false; }
   });
 
@@ -555,8 +557,8 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
     const strat = panelEl.querySelector('[data-battery-strategy]');
     strat.replaceChildren(...explainStrategy(shown.first).map((t) => { const p = document.createElement('p'); p.textContent = t; return p; }));
     renderBatteryWeek(width);
-    panelEl.querySelector('[data-battery-profile]').replaceChildren(batteryProfileChart(shown.first.profile, { width: width / 2 }));
-    panelEl.querySelector('[data-battery-life]').replaceChildren(lifetimeChart(shown.byYear, { width: width / 2, price: params.batteryPrice }));
+    panelEl.querySelector('[data-battery-profile]').replaceChildren(batteryProfileChart(shown.first.profile, { width: pairWidth(width) }));
+    panelEl.querySelector('[data-battery-life]').replaceChildren(lifetimeChart(shown.byYear, { width: pairWidth(width), price: params.batteryPrice }));
   }
 
   /** Chronologie conso × prix ; au-delà de 8 jours, une semaine à la fois (sélecteur). */

@@ -10,6 +10,9 @@ const fmtDay = (iso) => {
   const d = new Date(`${iso}T00:00:00Z`);
   return `${WEEKDAYS[d.getUTCDay()]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 };
+/** Largeur de graphique (px) sous laquelle on est sur un téléphone tenu droit (deux cartes côte à côte sur ordinateur : 402 au moins). */
+const NARROW = 400;
+const fmtDayShort = (iso) => fmtDay(iso).slice(0, -5); // sans l'année
 const fmtMonth = (ym) => `${MONTHS[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 
 // Échelles de couleur selon la grandeur affichée
@@ -74,9 +77,11 @@ export function longHeatmap(rows, { cap, width = 720, margins = null, colorMax =
   const days = [...new Set(rows.map((r) => r.date))].sort().reverse();
   const metric = metricOf(rows);
   const sideW = margins ? 150 : 0; // histogramme des jours, à droite
-  const w = Math.min(width - sideW, 760);
-  const marginLeft = 104;
-  const cell = Math.max(slots.length > 24 ? 6 : 10, Math.min(28, (w - marginLeft - 10) / slots.length));
+  // téléphone : la carte prend toute la largeur, l'histogramme des jours se découvre en faisant défiler
+  const narrow = width < NARROW;
+  const w = Math.min(narrow ? width : width - sideW, 760);
+  const marginLeft = narrow ? 68 : 104;
+  const cell = Math.max(slots.length > 24 ? (narrow ? 4.5 : 6) : (narrow ? 8 : 10), Math.min(28, (w - marginLeft - 10) / slots.length));
   const rowH = days.length <= 14 ? cell : days.length <= 62 ? Math.min(cell, 16) : 9;
   const ticks = days.length > 62 ? days.filter((d) => d.endsWith('-01') || d.endsWith('-15')) : days;
   const heatW = Math.max(w, marginLeft + 10 + cell * slots.length);
@@ -91,7 +96,7 @@ export function longHeatmap(rows, { cap, width = 720, margins = null, colorMax =
     width: heatW,
     height: heatH,
     x: { ...xBand, axis: 'top', label: null, tickFormat: slotLabel(step, 3), tickSize: 0 },
-    y: { ...yBand, label: null, ticks, tickFormat: fmtDay, tickSize: 0 },
+    y: { ...yBand, label: null, ticks, tickFormat: narrow ? fmtDayShort : fmtDay, tickSize: 0 },
     color: margins ? { ...color, legend: false } : color,
     marks: [Plot.cell(rows, { x: 'slot', y: 'date', fill: 'value', inset: rowH > 12 && cell > 12 ? 1 : 0.5, rx: rowH > 12 && cell > 12 ? 2 : 1, channels: tipChannels(metric), tip })],
   });
@@ -264,6 +269,8 @@ export function dailyCostChart(cost, { width = 720 } = {}) {
 
 const MONTHS_SHORT = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 const WD = WEEKDAYS;
+/** Étiquette d'un jour sur un axe de temps ; sur un écran étroit, la date passe sous le jour pour ne pas se chevaucher. */
+const dayTick = (width) => (d) => `${WD[d.getUTCDay()]}${width < NARROW ? '\n' : ' '}${d.getUTCDate()}`;
 const fmtWall = (d) => `${WD[d.getUTCDay()]} ${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')} ${hhmm(d.getUTCHours() * 60 + d.getUTCMinutes())}`;
 
 /**
@@ -274,7 +281,7 @@ export function timelineChart(points, { width = 720 } = {}) {
   const step = stepMinutesOf(points);
   const data = points.map((pt) => ({ t: new Date(pt.t.getTime() - step * 30_000), kw: pt.v / 1000, p: pt.p, end: pt.t }));
   const w = Math.min(width, 960);
-  const x = { type: 'utc', label: null, ticks: 'day', tickFormat: (d) => `${WD[d.getUTCDay()]} ${d.getUTCDate()}`, grid: true, domain: timelineDomain(points) };
+  const x = { type: 'utc', label: null, ticks: 'day', tickFormat: dayTick(w), grid: true, domain: timelineDomain(points) };
   const tipFmt = { x: false, y: false };
   const tipCh = { Créneau: (d) => `${fmtWall(new Date(d.end.getTime() - step * 60_000))} – ${hhmm(d.end.getUTCHours() * 60 + d.end.getUTCMinutes())}`,
     Puissance: (d) => `${fmtNum(d.kw, 2)} kW`, Prix: (d) => (d.p == null ? 'non disponible' : `${fmtNum(d.p, 1)} €/MWh`) };
@@ -366,7 +373,7 @@ export function tensionChart(points, { width = 720, threshold = 600, state } = {
   const step = stepMinutesOf(points);
   const data = points.map((pt) => ({ ...pt, x1: new Date(pt.t.getTime() - step * 60_000), x2: pt.t, kw: pt.v / 1000, st: state(pt) }));
   const w = Math.min(width, 960);
-  const x = { type: 'utc', label: null, ticks: 'day', tickFormat: (d) => `${WD[d.getUTCDay()]} ${d.getUTCDate()}`, grid: true, domain: timelineDomain(points) };
+  const x = { type: 'utc', label: null, ticks: 'day', tickFormat: dayTick(w), grid: true, domain: timelineDomain(points) };
   const common = { width: w, marginLeft: 56, marginRight: PAIR_MARGIN_RIGHT };
   const slot = (d) => `${fmtWall(d.x1)} – ${hhmm(d.x2.getUTCHours() * 60 + d.x2.getUTCMinutes())}`;
   const tipCh = {
@@ -414,14 +421,14 @@ export function tensionChart(points, { width = 720, threshold = 600, state } = {
 const CHG = '#3b82f6'; const DIS = '#ea580c'; const GRID = '#a8a29e';
 const accentColor = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#c2410c';
 const stack3 = (plots) => { const div = document.createElement('div'); div.className = 'profile'; div.append(...plots); return div; };
-const xTime = (detail) => ({ type: 'utc', label: null, ticks: 'day', tickFormat: (d) => `${WD[d.getUTCDay()]} ${d.getUTCDate()}`, grid: true, domain: timelineDomain(detail) });
+const xTime = (detail, width) => ({ type: 'utc', label: null, ticks: 'day', tickFormat: dayTick(width), grid: true, domain: timelineDomain(detail) });
 const slotOf = (x, step) => `${fmtWall(new Date(x.t.getTime() - step * 60_000))} – ${hhmm(x.t.getUTCHours() * 60 + x.t.getUTCMinutes())}`;
 
 /** Semaine type : prix, charge de la batterie (kWh), charges (vers le haut) et décharges (vers le bas). */
 export function batteryWeekChart(detail, { width = 720, capacityKWh = 5 } = {}) {
   const step = stepMinutesOf(detail);
   const data = detail.map((x) => ({ ...x, x1: new Date(x.t.getTime() - step * 60_000), x2: x.t, mid: new Date(x.t.getTime() - step * 30_000) }));
-  const x = xTime(detail);
+  const x = xTime(detail, width);
   const common = { width: Math.min(width, 960), marginLeft: 56, marginRight: PAIR_MARGIN_RIGHT };
   const tipCh = { Créneau: (d) => slotOf(d, step), Prix: (d) => (d.p == null ? '—' : `${fmtNum(d.p, 1)} €/MWh`), 'Charge de la batterie': (d) => `${fmtNum(d.socKWh, 2)} kWh`,
     Charge: (d) => `${fmtNum(d.charge, 2)} kWh`, Décharge: (d) => `${fmtNum(d.discharge, 2)} kWh` };
@@ -453,7 +460,7 @@ export function coverageChart(flows, { width = 720 } = {}) {
   const lineData = flows.map((f) => ({ t: new Date(f.t.getTime() - step * 30_000), load: f.load, f }));
   return Plot.plot({
     width: Math.min(width, 960), height: 240, marginLeft: 56, marginRight: PAIR_MARGIN_RIGHT,
-    x: xTime(flows), y: { label: 'kW', grid: true, tickFormat: (v) => fmtNum(v, 1) },
+    x: xTime(flows, width), y: { label: 'kW', grid: true, tickFormat: (v) => fmtNum(v, 1) },
     color: exp.length
       ? { domain: [...series.map((s) => s[1]), 'Batterie → réseau'], range: [GRID, DIS, CHG, '#7c3aed'], legend: true }
       : { domain: series.map((s) => s[1]), range: [GRID, DIS, CHG], legend: true },
