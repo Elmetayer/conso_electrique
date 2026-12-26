@@ -133,7 +133,7 @@ export function longHeatmap(rows, { cap, width = 720, margins = null, colorMax =
     ...frame, marginLeft: 6, marginRight: 18,
     width: sideW, height: heatH,
     y: { ...yBand, axis: null },
-    x: { axis: 'top', label: M.day.label, grid: true, ticks: isDelta(metric) ? 3 : 2, tickFormat: (v) => fmtNum(v, M.day.digits), labelAnchor: 'left' },
+    x: { axis: 'top', label: M.day.label, grid: true, ticks: isDelta(metric) ? 3 : 2, tickSize: 3, tickPadding: 1, tickFormat: (v) => fmtNum(v, M.day.digits), labelAnchor: 'left' },
     marks: [
       Plot.barX(dayData, { y: 'date', x: 'v', fill, fillOpacity: 0.75, inset: rowH > 6 ? 0.5 : 0,
         channels: { Jour: (d) => fmtDay(d.date), [M.day.tip]: (d) => `${fmtNum(d.v, M.day.digits + 1)} ${M.day.unit}` },
