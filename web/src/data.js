@@ -73,20 +73,27 @@ export const isoDay = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-
  * Agrège les mesures par jour et par créneau de `step` minutes (30 = pas le plus fin
  * d'une courbe de charge Linky, 60 = une case par heure).
  * @param {{t: Date, v: number}[]} points
- * @param {{agg?: 'mean'|'max', cap?: number, step?: 30|60, metric?: 'power'|'price'|'cost'}} opts
+ * @param {{agg?: 'mean'|'max', cap?: number, step?: 30|60, metric?: 'power'|'price'|'cost'|'co2'}} opts
  *   cap = plafond en W (puissance souscrite), 0/undefined = aucun ;
- *   metric = grandeur de la case : puissance (W, défaut), prix de gros moyen (€/MWh) ou coût au prix de gros (€).
+ *   metric = grandeur de la case : puissance (W, défaut), prix de gros moyen (€/MWh), coût au prix de gros (€)
+ *   ou émissions de CO2 (g).
  *   Pour 'price' et 'cost', les mesures doivent porter un prix `p` (voir prices.js) ; les cases sans prix sont omises.
+ *   Pour 'co2', elles doivent porter une intensité `g` (voir co2.js) ; chaque case donne aussi son énergie `kWh`.
  * @returns {{date: string, month: string, day: number, slot: number, hour: number, minute: number, step: number,
  *            value: number, raw: number, capped: boolean}[]}
  *   slot = index du créneau dans la journée (0 à 1440/step - 1)
  */
 export function aggregate(points, { agg = 'mean', cap, step = 60, metric = 'power' } = {}) {
   const groups = new Map();
-  const ptStep = metric === 'cost' ? stepMinutes(points) : 0;
-  for (const { t, v, p } of points) {
+  const summed = metric === 'cost' || metric === 'co2'; // une case = somme de ses mesures
+  const ptStep = summed ? stepMinutes(points) : 0;
+  for (const { t, v, p, g: intensity } of points) {
     let x = v;
-    if (metric !== 'power') {
+    const kWh = (v * ptStep) / 60_000;
+    if (metric === 'co2') {
+      if (intensity == null) continue;
+      x = kWh * intensity; // g = kWh × g/kWh
+    } else if (metric !== 'power') {
       if (p == null) continue;
       x = metric === 'price' ? p : (v * (ptStep / 60) / 1e6) * p; // € = MWh × €/MWh
     }
@@ -94,14 +101,14 @@ export function aggregate(points, { agg = 'mean', cap, step = 60, metric = 'powe
     const slot = Math.floor((s.getUTCHours() * 60 + s.getUTCMinutes()) / step);
     const key = `${isoDay(s)}|${slot}`;
     const g = groups.get(key);
-    if (g) { g.sum += x; g.n += 1; g.max = Math.max(g.max, x); }
-    else groups.set(key, { sum: x, n: 1, max: x });
+    if (g) { g.sum += x; g.kWh += kWh; g.n += 1; g.max = Math.max(g.max, x); }
+    else groups.set(key, { sum: x, kWh, n: 1, max: x });
   }
   const rows = [];
   for (const [key, g] of groups) {
     const [date, sl] = key.split('|');
     const slot = +sl;
-    const raw = metric === 'cost' ? g.sum : metric === 'price' ? g.sum / g.n : agg === 'max' ? g.max : g.sum / g.n;
+    const raw = summed ? g.sum : metric === 'price' ? g.sum / g.n : agg === 'max' ? g.max : g.sum / g.n;
     const capped = metric === 'power' && cap > 0 && raw > cap;
     rows.push({
       date,
@@ -115,6 +122,7 @@ export function aggregate(points, { agg = 'mean', cap, step = 60, metric = 'powe
       raw,
       value: capped ? cap : raw,
       capped,
+      ...(metric === 'co2' ? { kWh: g.kWh } : {}),
     });
   }
   return rows.sort((a, b) => (a.date === b.date ? a.slot - b.slot : a.date < b.date ? -1 : 1));
@@ -195,9 +203,10 @@ export function apiRange(endDate, days) {
 /**
  * Histogrammes en marge de la heatmap, à partir des lignes d'aggregate() (agrégation « mean » pour
  * la puissance) :
- * - bySlot : moyenne sur les jours de chaque créneau (W, €/MWh, ou € par jour pour le coût) ;
+ * - bySlot : moyenne sur les jours de chaque créneau (W, €/MWh, ou € et g de CO2 par jour) ;
  * - byDay : total ou moyenne de chaque jour — énergie en kWh (puissance, ou écart d'énergie pour la
- *   grandeur 'delta' de la comparaison de deux PRM), prix moyen (prix), coût total en € (coût).
+ *   grandeur 'delta' de la comparaison de deux PRM), prix moyen (prix), coût total en € (coût),
+ *   émissions totales en g (co2).
  */
 export function marginals(rows) {
   const slotAcc = new Map(); const dayAcc = new Map();

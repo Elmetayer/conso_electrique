@@ -56,6 +56,7 @@
             <option value="power" selected>Puissance (W)</option>
             <option value="price">Prix de gros day-ahead (€/MWh)</option>
             <option value="cost">Coût au prix de gros (€)</option>
+            <option value="co2">Émissions de CO₂ (g)</option>
           </select>
         </label>
         <label>Nombre de jours : <output name="daysOut">7</output>
@@ -85,6 +86,13 @@
         </div>
         <details class="block" data-block="heatmap" open>
           <summary><h3>Carte de chaleur</h3></summary>
+          <div data-unit-bar hidden>
+            <div class="seg" role="radiogroup" aria-label="Unité de la carte">
+              <label><input type="radio" name="unit-api" value="power" checked /> Consommation (W, kWh)</label>
+              <label><input type="radio" name="unit-api" value="co2" /> CO₂ (g)</label>
+            </div>
+          </div>
+          <p class="market-note" data-co2-note hidden></p>
           <div class="chart" data-chart></div>
           <div class="exports" data-exports hidden>
             <button type="button" data-export="png">PNG</button>
@@ -305,6 +313,7 @@
             <option value="power" selected>Puissance (W)</option>
             <option value="price">Prix de gros day-ahead (€/MWh)</option>
             <option value="cost">Coût au prix de gros (€)</option>
+            <option value="co2">Émissions de CO₂ (g)</option>
           </select>
         </label>
         <div class="actions">
@@ -319,6 +328,13 @@
         </div>
         <details class="block" data-block="heatmap" open>
           <summary><h3>Carte de chaleur</h3></summary>
+          <div data-unit-bar hidden>
+            <div class="seg" role="radiogroup" aria-label="Unité de la carte">
+              <label><input type="radio" name="unit-csv" value="power" checked /> Consommation (W, kWh)</label>
+              <label><input type="radio" name="unit-csv" value="co2" /> CO₂ (g)</label>
+            </div>
+          </div>
+          <p class="market-note" data-co2-note hidden></p>
           <div class="chart" data-chart></div>
           <div class="exports" data-exports hidden>
             <button type="button" data-export="png">PNG</button>
@@ -506,7 +522,7 @@
   </main>
 
   <footer class="footer">
-    Données : <a href="https://conso.boris.sh" rel="noopener">Conso API</a> / Enedis ; prix day-ahead : <a href="https://transparency.entsoe.eu" rel="noopener">ENTSO-E Transparency Platform</a> ; Ecowatt : <a href="https://data.rte-france.com" rel="noopener">RTE (API data.rte-france.com)</a> ; déséquilibre du système et prix des écarts : RTE, publiés sur ENTSO-E. Vos données restent dans votre navigateur.
+    Données : <a href="https://conso.boris.sh" rel="noopener">Conso API</a> / Enedis ; prix day-ahead : <a href="https://transparency.entsoe.eu" rel="noopener">ENTSO-E Transparency Platform</a> ; Ecowatt : <a href="https://data.rte-france.com" rel="noopener">RTE (API data.rte-france.com)</a> ; déséquilibre du système et prix des écarts : RTE, publiés sur ENTSO-E ; intensité CO₂ : <a href="https://www.rte-france.com/eco2mix" rel="noopener">RTE éco2mix</a>, via <a href="https://odre.opendatasoft.com" rel="noopener">ODRÉ</a>. Vos données restent dans votre navigateur.
   </footer>
   <script type="module" src="/src/main.js"></script>
 </body>

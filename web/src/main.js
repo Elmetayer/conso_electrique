@@ -2,10 +2,11 @@ import './style.css';
 import { aggregate, apiRange, isoDay, marginals, mergePoints, parseEnedisCsv, stepMinutes, summarize, toCsv } from './data.js';
 import { fetchBudget, fetchLoadCurve } from './api.js';
 import { addDays, missingChunks, pointsOf, reachableDays } from './days.js';
-import { COMPARE_COLORS, ECO_COLORS, ECO_LABELS, batteryProfileChart, compareProfileChart, batteryWeekChart, capturedChart, coverageChart, lifetimeChart, sweepChart, dailyCostChart, exportCsv, exportPng, exportSvg, longHeatmap, monthHeatmap, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
+import { COMPARE_COLORS, ECO_COLORS, ECO_LABELS, batteryProfileChart, compareProfileChart, batteryWeekChart, capturedChart, coverageChart, lifetimeChart, sweepChart, dailyCostChart, exportCsv, exportPng, exportSvg, fmtCo2, longHeatmap, monthHeatmap, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
 import { demoPoints } from './demo.js';
 import { compareProfile, comparePoints, demoPointsB } from './compare.js';
 import { coverageFlows, explainStrategy, periodCoverage, pointsBetween } from './battery.js';
+import { attachCo2, demoCo2, fetchCo2, summarizeCo2 } from './co2.js';
 import { DEFAULT_THRESHOLD, attachTension, demoTension, fetchEcowatt, fetchImbalance, monthsBetween, summarizeTension, tensionState, topTension } from './tension.js';
 import { DEFAULT_RANGES, attachTariff, normalizeTariff, parseRanges, summarizeTariff } from './tariff.js';
 import { attachPrices, capturedBy, capturedUnit, compareOffer, demoLoads, demoPrices, fetchDayAhead, parseEuro, pointsIn, priceRange, summarizeMarket, weekWindows } from './prices.js';
@@ -189,11 +190,56 @@ function renderTiles(el, tiles) {
 }
 
 /** Un « panneau » = formulaire + zone de résultat d'un onglet. */
-function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
-  const state = { points: null, label: 'A', compare: null, chart: null, priced: null, priceError: '', demo: false, loadId: 0, tension: null, tensionError: '', tensionLoadId: 0, battery: null };
+function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) {
+  const state = { points: null, label: 'A', compare: null, chart: null, priced: null, priceError: '', demo: false, loadId: 0, tension: null, tensionError: '', tensionLoadId: 0, battery: null, co2: null, co2Error: '', co2Loading: null };
   const chartEl = panelEl.querySelector('[data-chart]');
   const kpisEl = panelEl.querySelector('[data-kpis]');
   const exportsEl = panelEl.querySelector('[data-exports]');
+
+  // ---------- Bascule consommation / CO2 au-dessus de la carte : raccourci vers « Grandeur affichée » ----------
+  const unitBar = panelEl.querySelector('[data-unit-bar]');
+  const unitRadios = [...unitBar.querySelectorAll('input[type=radio]')];
+  const co2NoteEl = panelEl.querySelector('[data-co2-note]');
+  for (const r of unitRadios) {
+    r.addEventListener('change', () => {
+      metricEl.value = r.value;
+      metricEl.dispatchEvent(new Event('change'));
+    });
+  }
+  metricEl.addEventListener('change', () => { state.co2Error = ''; panel.render(); }); // un nouveau choix retente un chargement échoué
+
+  /** Intensité CO2 de la période, chargée au premier affichage en CO2 seulement. */
+  async function loadCo2() {
+    const { points } = state;
+    if (state.co2Loading === points) return;
+    state.co2Loading = points;
+    let co2 = null; let error = '';
+    try {
+      let intensity;
+      if (state.demo) intensity = demoCo2(points);
+      else {
+        const { debut, fin } = priceRange(points);
+        const key = `optiwatt.co2|${debut}|${fin}`;
+        const cached = cache.get(key);
+        intensity = cached ? new Map(cached) : await fetchCo2({ debut, fin });
+        if (!cached) cache.set(key, [...intensity]);
+      }
+      co2 = attachCo2(points, intensity);
+      if (!summarizeCo2(co2)) { co2 = null; error = 'Intensité CO₂ : aucune donnée éco2mix sur les créneaux affichés.'; }
+    } catch (err) { error = err.message; }
+    if (state.points !== points) return; // d'autres mesures ont été chargées entre-temps
+    Object.assign(state, { co2, co2Error: error, co2Loading: null });
+    panel.render();
+  }
+  function renderCo2Note(show) {
+    co2NoteEl.hidden = !show;
+    if (!show) return;
+    const s = summarizeCo2(state.co2);
+    co2NoteEl.textContent = `Total : ${fmtCo2(s.grams)}${s.intensity == null ? '' : `, soit ${fmt(s.intensity)} g par kWh consommé en moyenne`}. ` +
+      (state.demo ? 'Intensité fictive (données d’exemple).'
+        : 'Énergie de chaque créneau × intensité CO₂ de la production d’électricité en France au même moment (RTE, éco2mix).') +
+      (s.coverage < 0.999 ? ` Intensité disponible pour ${fmt(s.coverage * 100)} % des mesures.` : '');
+  }
 
   // Blocs repliables (<details data-block>) et bouton « Tout replier / Tout déplier »
   const blocksBar = panelEl.querySelector('[data-blocks-bar]');
@@ -679,7 +725,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
   const cModeEl = panelEl.querySelector('[data-profile-mode]');
   const cDemoBtn = panelEl.querySelector('[data-compare-demo]');
   const cClearBtn = panelEl.querySelector('[data-compare-clear]');
-  const cViews = [...panelEl.querySelectorAll('.seg input[type=radio]')];
+  const cViews = [...compareEl.querySelectorAll('.seg input[type=radio]')];
   const cStatus = (msg, kind = '') => { cStatusEl.textContent = msg; cStatusEl.dataset.kind = kind; };
   const savedView = store.get(COMPARE_VIEW_KEY, 'side');
   for (const r of cViews) r.checked = r.value === savedView;
@@ -844,7 +890,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
       renderKpis(kpisEl, summarize(state.points), m, t);
     },
     setPoints(points, { demo = false, label = 'A' } = {}) {
-      Object.assign(state, { points, demo, label, priced: null, priceError: '', tension: null, tensionError: '' });
+      Object.assign(state, { points, demo, label, priced: null, priceError: '', tension: null, tensionError: '', co2: null, co2Error: '', co2Loading: null });
       weekEl.replaceChildren();
       tensionWeekEl.replaceChildren();
       resetBattery();
@@ -858,10 +904,10 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
       const { view, cap, agg, step, metric } = getOptions();
       const power = metric === 'power';
       // Agrégation sans effet si chaque case ne contient qu'une mesure (ex. pas de 30 min sur une courbe Linky),
-      // ou pour le prix (toujours moyenné) et le coût (toujours sommé)
+      // ou pour le prix (toujours moyenné), le coût et le CO2 (toujours sommés)
       const single = step <= stepMinutes(state.points);
       aggEl.disabled = single || !power;
-      aggEl.title = !power ? 'Prix moyenné et coût sommé sur chaque case' : single ? 'Une seule mesure par case à ce pas de temps : rien à agréger' : '';
+      aggEl.title = !power ? 'Prix moyenné, coût et CO₂ sommés sur chaque case' : single ? 'Une seule mesure par case à ce pas de temps : rien à agréger' : '';
       capEl.disabled = !power;
       const width = chartEl.clientWidth || 720;
       const market = renderMarket(step, width);
@@ -872,13 +918,19 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
       renderKpis(kpisEl, summarize(state.points), market, market && tariffSummary());
       blocksBar.hidden = false;
       syncToggleAll();
-      if (!power && !state.priced) {
+      unitBar.hidden = false;
+      for (const r of unitRadios) r.checked = r.value === metric; // aucun des deux pour le prix et le coût
+      const co2 = metric === 'co2';
+      if (co2 && !state.co2 && !state.co2Error) loadCo2();
+      const source = power ? state.points : co2 ? state.co2 : state.priced;
+      renderCo2Note(co2 && Boolean(source));
+      if (!source) {
         state.chart = null;
         exportsEl.hidden = true;
-        chartEl.replaceChildren(placeholder(state.priceError || 'Chargement des prix de marché…'));
+        chartEl.replaceChildren(placeholder(co2 ? state.co2Error || 'Chargement de l’intensité CO₂…' : state.priceError || 'Chargement des prix de marché…'));
         return;
       }
-      const rows = aggregate(power ? state.points : state.priced, { agg, cap, step, metric });
+      const rows = aggregate(source, { agg, cap, step, metric });
       // Vue « long » : histogrammes en marge (moyenne par créneau, total ou moyenne par jour), calculés
       // sur la moyenne des mesures même si l'agrégation affichée est le maximum
       const marginRows = power && agg !== 'mean' ? aggregate(state.points, { agg: 'mean', step, metric }) : rows;
@@ -906,6 +958,7 @@ const apiPanel = makePanel(document.getElementById('panel-api'), {
   filePrefix: 'optiwatt-courbe',
   aggEl: apiForm.agg,
   capEl: apiForm.cap,
+  metricEl: apiForm.metric,
   getOptions: () => ({ view: 'long', cap: +apiForm.cap.value, agg: apiForm.agg.value, step: +apiForm.step.value, metric: apiForm.metric.value }),
 });
 
@@ -924,7 +977,7 @@ const apiPanel = makePanel(document.getElementById('panel-api'), {
   apiForm.querySelector('[data-toggle-token]').addEventListener('click', () => {
     apiForm.token.type = apiForm.token.type === 'password' ? 'text' : 'password';
   });
-  for (const name of ['cap', 'agg', 'step', 'metric']) apiForm[name].addEventListener('change', () => apiPanel.render());
+  for (const name of ['cap', 'agg', 'step']) apiForm[name].addEventListener('change', () => apiPanel.render());
 })();
 
 // ---------- Budget d'appels du jour ----------
@@ -1001,10 +1054,11 @@ const csvPanel = makePanel(document.getElementById('panel-csv'), {
   filePrefix: 'optiwatt-enedis',
   aggEl: csvForm.agg,
   capEl: csvForm.cap,
+  metricEl: csvForm.metric,
   getOptions: () => ({ view: csvForm.view.value, cap: +csvForm.cap.value, agg: csvForm.agg.value, step: +csvForm.step.value, metric: csvForm.metric.value }),
 });
 csvForm.cap.value = '0';
-for (const name of ['view', 'cap', 'agg', 'step', 'metric']) csvForm[name].addEventListener('change', () => csvPanel.render());
+for (const name of ['view', 'cap', 'agg', 'step']) csvForm[name].addEventListener('change', () => csvPanel.render());
 
 csvForm.file.addEventListener('change', async () => {
   const file = csvForm.file.files[0];
