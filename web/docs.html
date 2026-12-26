@@ -105,8 +105,17 @@
         <tr><td>Puissance</td><td>Puissance moyenne du créneau sur les jours affichés (kW)</td><td>Énergie consommée dans la journée (kWh)</td></tr>
         <tr><td>Prix de gros</td><td>Prix day-ahead moyen du créneau (€/MWh)</td><td>Prix moyen de la journée (€/MWh)</td></tr>
         <tr><td>Coût au prix de gros</td><td>Coût moyen du créneau, par jour (c€)</td><td>Coût total de la journée (€)</td></tr>
+        <tr><td>Émissions de CO₂</td><td>Émissions moyennes du créneau, par jour (g)</td><td>Émissions totales de la journée (g, ou kg dès qu'une journée atteint 1 000 g)</td></tr>
       </table>
       <p>Ils suivent le pas de temps choisi (1 heure ou 30 minutes, le plus fin : Linky ne mesure pas au quart d'heure). Pour la puissance, ils sont calculés sur la moyenne des mesures, même si la carte affiche le maximum. Les valeurs négatives (prix négatifs) sont en bleu. Les exports PNG et SVG reprennent la carte, sa légende et les deux histogrammes. La vue « par mois » n'en a pas.</p>
+      <h3 id="co2">Passer de la consommation au CO₂</h3>
+      <p>Le bouton <strong>Consommation (W, kWh) / CO₂ (g)</strong>, au-dessus de la carte, convertit chaque case en grammes de CO₂ : énergie du créneau × intensité CO₂ de l'électricité à ce moment-là. L'infobulle donne l'énergie, l'intensité (g/kWh) et les émissions. Le total de la période et l'intensité moyenne, pondérée par votre consommation, s'affichent au-dessus de la carte. Le même choix figure dans le menu « Grandeur affichée ».</p>
+      <ul>
+        <li><strong>Source</strong> : <a href="https://www.rte-france.com/eco2mix" rel="noopener">éco2mix de RTE</a>, lu directement par votre navigateur sur <a href="https://odre.opendatasoft.com" rel="noopener">ODRÉ</a> (données consolidées au pas de 30 minutes depuis 2012, puis temps réel au pas de 15 minutes pour les dernières semaines). Seules les dates de la période sont transmises, jamais votre consommation. Les données ne sont demandées qu'au premier passage en CO₂.</li>
+        <li><strong>Ce que compte RTE</strong> : les émissions directes des centrales situées en France (gaz, charbon, fioul, déchets), rapportées à toute la production. L'électricité importée, la construction des installations et l'extraction ou le transport des combustibles <strong>ne sont pas comptés</strong> : une intensité en cycle de vie serait plus élevée.</li>
+        <li>La conversion se fait toujours sur l'énergie : l'agrégation (moyenne ou maximum) et le plafond de puissance ne s'appliquent pas. Une mesure sans intensité publiée est ignorée, et la part des mesures converties est alors indiquée.</li>
+        <li>La bascule vaut aussi pour la <a href="#comparer">comparaison de deux PRM</a>. L'export « Données CSV » reste en puissance. Les données d'exemple utilisent une intensité fictive.</li>
+      </ul>
       <h3 id="comparer">Comparer deux PRM</h3>
       <p>Le bloc « Comparer deux PRM », sous la carte de chaleur, compare la <strong>consommation</strong> du compteur affiché (A) à celle d'un second compteur (B) : un autre logement, une résidence secondaire… Les prix et la tension réseau ne sont pas comparés.</p>
       <ul>
@@ -120,6 +129,7 @@
         <tr><td>Écart B − A</td><td>Une seule heatmap, créneau par créneau : rouge si B consomme plus que A, bleu s'il consomme moins. En vue « long », histogrammes en marge : écart moyen par créneau (kW) et écart d'énergie de chaque jour (kWh). L'infobulle donne A, B et l'écart.</td></tr>
         <tr><td>Profil comparé</td><td>La journée moyenne des deux compteurs, en puissance moyenne (kW) ou en « forme seulement » : chaque créneau en % de l'énergie totale du compteur, pour comparer des logements de tailles différentes.</td></tr>
       </table>
+      <p><strong>En CO₂.</strong> Le bouton <strong>Consommation (W, kWh) / CO₂ (g)</strong> est repris au-dessus de la comparaison ; les deux boutons sont liés. Les trois vues et les chiffres clés passent alors en grammes ou kilogrammes de CO₂ (voir <a href="#co2">ci-dessus</a>), et l'intensité moyenne de chaque compteur (g/kWh) indique lequel consomme aux heures les moins carbonées. L'agrégation et le plafond ne s'appliquent pas en CO₂.</p>
       <p>Comme pour A, les données de B restent dans votre navigateur ; elles ne sont gardées que le temps de la session.</p>
 
       <h2 id="marche">6. Valoriser sa consommation au prix de gros</h2>
@@ -127,7 +137,8 @@
       <ul>
         <li><strong>Puissance (W)</strong> : l'affichage habituel ;</li>
         <li><strong>Prix de gros day-ahead (€/MWh)</strong> : le prix de l'électricité fixé la veille sur le marché européen pour la France ;</li>
-        <li><strong>Coût au prix de gros (€)</strong> : énergie consommée × prix, c'est-à-dire ce qu'aurait coûté chaque créneau si vous achetiez votre énergie directement sur le marché.</li>
+        <li><strong>Coût au prix de gros (€)</strong> : énergie consommée × prix, c'est-à-dire ce qu'aurait coûté chaque créneau si vous achetiez votre énergie directement sur le marché ;</li>
+        <li><strong>Émissions de CO₂ (g)</strong> : voir <a href="#co2">§ 5</a>.</li>
       </ul>
       <p>Pour le prix et le coût, l'échelle est centrée sur 0 : rouge pour les valeurs positives, <strong>bleu pour les prix négatifs</strong> (fréquents les week-ends ensoleillés). Sous la heatmap, deux graphiques s'ajoutent : le profil journalier moyen (puissance au-dessus, prix en dessous, sur le même axe horaire) et le coût par jour.</p>
       <table>

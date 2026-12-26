@@ -2,10 +2,11 @@ import './style.css';
 import { aggregate, apiRange, isoDay, marginals, mergePoints, parseEnedisCsv, stepMinutes, summarize, toCsv } from './data.js';
 import { fetchBudget, fetchLoadCurve } from './api.js';
 import { addDays, missingChunks, pointsOf, reachableDays } from './days.js';
-import { COMPARE_COLORS, ECO_COLORS, ECO_LABELS, batteryProfileChart, compareProfileChart, batteryWeekChart, capturedChart, coverageChart, lifetimeChart, sweepChart, dailyCostChart, exportCsv, exportPng, exportSvg, longHeatmap, monthHeatmap, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
+import { COMPARE_COLORS, ECO_COLORS, ECO_LABELS, batteryProfileChart, compareProfileChart, batteryWeekChart, capturedChart, coverageChart, lifetimeChart, sweepChart, dailyCostChart, exportCsv, exportPng, exportSvg, fmtCo2, longHeatmap, monthHeatmap, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
 import { demoPoints } from './demo.js';
 import { compareProfile, comparePoints, demoPointsB } from './compare.js';
 import { coverageFlows, explainStrategy, periodCoverage, pointsBetween } from './battery.js';
+import { attachCo2, demoCo2, fetchCo2, summarizeCo2 } from './co2.js';
 import { DEFAULT_THRESHOLD, attachTension, demoTension, fetchEcowatt, fetchImbalance, monthsBetween, summarizeTension, tensionState, topTension } from './tension.js';
 import { DEFAULT_RANGES, attachTariff, normalizeTariff, parseRanges, summarizeTariff } from './tariff.js';
 import { attachPrices, capturedBy, capturedUnit, compareOffer, demoLoads, demoPrices, fetchDayAhead, parseEuro, pointsIn, priceRange, summarizeMarket, weekWindows } from './prices.js';
@@ -189,11 +190,56 @@ function renderTiles(el, tiles) {
 }
 
 /** Un « panneau » = formulaire + zone de résultat d'un onglet. */
-function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
-  const state = { points: null, label: 'A', compare: null, chart: null, priced: null, priceError: '', demo: false, loadId: 0, tension: null, tensionError: '', tensionLoadId: 0, battery: null };
+function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) {
+  const state = { points: null, label: 'A', compare: null, chart: null, priced: null, priceError: '', demo: false, loadId: 0, tension: null, tensionError: '', tensionLoadId: 0, battery: null, co2: null, co2Intensity: null, co2Error: '', co2Loading: null };
   const chartEl = panelEl.querySelector('[data-chart]');
   const kpisEl = panelEl.querySelector('[data-kpis]');
   const exportsEl = panelEl.querySelector('[data-exports]');
+
+  // ---------- Bascule consommation / CO2 (sur la carte et sur la comparaison) : raccourci vers « Grandeur affichée » ----------
+  const unitBar = panelEl.querySelector('[data-unit-bar]');
+  const unitRadios = [...unitBar.querySelectorAll('input[type=radio]')];
+  const cUnitRadios = [...panelEl.querySelectorAll('[data-compare-unit] input[type=radio]')];
+  const co2NoteEl = panelEl.querySelector('[data-co2-note]');
+  for (const r of [...unitRadios, ...cUnitRadios]) {
+    r.addEventListener('change', () => {
+      metricEl.value = r.value;
+      metricEl.dispatchEvent(new Event('change'));
+    });
+  }
+  metricEl.addEventListener('change', () => { state.co2Error = ''; panel.render(); }); // un nouveau choix retente un chargement échoué
+
+  /** Intensité CO2 de la période, chargée au premier affichage en CO2 seulement. */
+  async function loadCo2() {
+    const { points } = state;
+    if (state.co2Loading === points) return;
+    state.co2Loading = points;
+    let co2 = null; let intensity = null; let error = '';
+    try {
+      if (state.demo) intensity = demoCo2(points);
+      else {
+        const { debut, fin } = priceRange(points);
+        const key = `optiwatt.co2|${debut}|${fin}`;
+        const cached = cache.get(key);
+        intensity = cached ? new Map(cached) : await fetchCo2({ debut, fin });
+        if (!cached) cache.set(key, [...intensity]);
+      }
+      co2 = attachCo2(points, intensity);
+      if (!summarizeCo2(co2)) { co2 = null; error = 'Intensité CO₂ : aucune donnée éco2mix sur les créneaux affichés.'; }
+    } catch (err) { error = err.message; }
+    if (state.points !== points) return; // d'autres mesures ont été chargées entre-temps
+    Object.assign(state, { co2, co2Intensity: intensity, co2Error: error, co2Loading: null });
+    panel.render();
+  }
+  function renderCo2Note(show) {
+    co2NoteEl.hidden = !show;
+    if (!show) return;
+    const s = summarizeCo2(state.co2);
+    co2NoteEl.textContent = `Total : ${fmtCo2(s.grams)}${s.intensity == null ? '' : `, soit ${fmt(s.intensity)} g par kWh consommé en moyenne`}. ` +
+      (state.demo ? 'Intensité fictive (données d’exemple).'
+        : 'Énergie de chaque créneau × intensité CO₂ de la production d’électricité en France au même moment (RTE, éco2mix).') +
+      (s.coverage < 0.999 ? ` Intensité disponible pour ${fmt(s.coverage * 100)} % des mesures.` : '');
+  }
 
   // Blocs repliables (<details data-block>) et bouton « Tout replier / Tout déplier »
   const blocksBar = panelEl.querySelector('[data-blocks-bar]');
@@ -679,7 +725,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
   const cModeEl = panelEl.querySelector('[data-profile-mode]');
   const cDemoBtn = panelEl.querySelector('[data-compare-demo]');
   const cClearBtn = panelEl.querySelector('[data-compare-clear]');
-  const cViews = [...panelEl.querySelectorAll('.seg input[type=radio]')];
+  const cViews = [...panelEl.querySelectorAll('[data-compare-view] input[type=radio]')];
   const cStatus = (msg, kind = '') => { cStatusEl.textContent = msg; cStatusEl.dataset.kind = kind; };
   const savedView = store.get(COMPARE_VIEW_KEY, 'side');
   for (const r of cViews) r.checked = r.value === savedView;
@@ -768,14 +814,26 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
     return h;
   }
 
-  function renderCompare(width, { view, cap, agg, step }) {
+  function renderCompare(width, { view, cap, agg, step, metric }) {
+    const co2 = metric === 'co2'; // prix et coût ne se comparent pas : on reste en consommation
     compareEl.hidden = !state.points;
     cDemoBtn.hidden = !state.demo;
     cClearBtn.hidden = !state.compare;
     if (!state.points || !state.compare) { cResultEl.hidden = true; cChartEl.replaceChildren(); return; }
     cResultEl.hidden = false;
-    const c = comparePoints(state.points, state.compare.points, { step, agg, cap });
+    for (const r of cUnitRadios) r.checked = r.value === (co2 ? 'co2' : 'power');
+    if (co2 && !state.co2) {
+      cNoteEl.textContent = '';
+      cViewNoteEl.textContent = '';
+      cKpisEl.replaceChildren();
+      cChartEl.replaceChildren(placeholder(state.co2Error || 'Chargement de l’intensité CO₂…'));
+      return;
+    }
+    // Seuls les créneaux communs comptent : l'intensité chargée pour la période de A suffit à B
+    const pointsB = co2 ? attachCo2(state.compare.points, state.co2Intensity) : state.compare.points;
+    const c = comparePoints(co2 ? state.co2 : state.points, pointsB, { step, agg, cap, metric: co2 ? 'co2' : 'power' });
     if (!c) {
+      cViewNoteEl.textContent = '';
       cNoteEl.textContent = 'Aucun créneau commun entre A et B : charge B sur la même période que A.';
       cNoteEl.dataset.kind = 'error';
       cKpisEl.replaceChildren();
@@ -788,19 +846,30 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
     cNoteEl.dataset.kind = '';
     cNoteEl.textContent = `Comparaison sur ${c.days} jour${c.days > 1 ? 's' : ''} commun${c.days > 1 ? 's' : ''}, du ${dmy(c.from)} au ${dmy(c.to)}` +
       (extra.length ? ` (${extra.join(', ')}, non comparé${c.onlyA + c.onlyB > 1 ? 's' : ''}).` : '.');
-    const d = c.energyB - c.energyA;
+    const d = c.totalB - c.totalA;
     const digits = (v) => (Math.abs(v) < 100 ? 1 : 0);
-    renderTiles(cKpisEl, [
+    const pct = c.totalA ? `${signed((d / c.totalA) * 100)} % par rapport à A` : '';
+    const night = `A\u00a0${fmt(c.nightA * 100)}\u00a0% · B\u00a0${fmt(c.nightB * 100)}\u00a0%`;
+    const perKWh = (g, kWh) => (kWh ? fmt(g / kWh, 1) : '—');
+    renderTiles(cKpisEl, co2 ? [
+      ['Émissions A', fmtCo2(c.totalA), `${labelA} · ${fmtCo2(c.totalA / c.days)}/jour`],
+      ['Émissions B', fmtCo2(c.totalB), `${labelB} · ${fmtCo2(c.totalB / c.days)}/jour`],
+      ['Écart B − A', `${d > 0 ? '+' : d < 0 ? '−' : ''}${fmtCo2(Math.abs(d))}`, pct],
+      ['Intensité moyenne (g/kWh)', `A\u00a0${perKWh(c.totalA, c.energyA)} · B\u00a0${perKWh(c.totalB, c.energyB)}`, 'plus bas : aux heures moins carbonées'],
+      ['Part de nuit (22 h – 6 h)', night, 'des émissions de chaque compteur'],
+    ] : [
       ['Énergie A', `${fmt(c.energyA, digits(c.energyA))} kWh`, `${labelA} · ${fmt(c.energyA / c.days, 1)} kWh/jour`],
       ['Énergie B', `${fmt(c.energyB, digits(c.energyB))} kWh`, `${labelB} · ${fmt(c.energyB / c.days, 1)} kWh/jour`],
-      ['Écart B − A', `${signed(d, digits(d))} kWh`, c.energyA ? `${signed((d / c.energyA) * 100)} % par rapport à A` : ''],
-      ['Part de nuit (22 h – 6 h)', `A ${fmt(c.nightA * 100)} % · B ${fmt(c.nightB * 100)} %`, 'de l’énergie de chaque compteur'],
+      ['Écart B − A', `${signed(d, digits(d))} kWh`, pct],
+      ['Part de nuit (22 h – 6 h)', night, 'de l’énergie de chaque compteur'],
     ]);
+    cModeEl.options[0].text = co2 ? 'les émissions moyennes (g CO₂)' : 'la puissance moyenne (kW)';
+    cModeEl.options[1].text = `la forme seulement (% ${co2 ? 'des émissions' : "de l'énergie"})`;
     const mode = cViews.find((r) => r.checked)?.value ?? 'side';
     cModeWrap.hidden = mode !== 'profile';
     const month = view === 'month';
     if (mode === 'side') {
-      cViewNoteEl.textContent = 'Les deux cartes partagent la même échelle de couleur : une même teinte correspond à une même puissance.';
+      cViewNoteEl.textContent = `Les deux cartes partagent la même échelle de couleur : une même teinte correspond ${co2 ? 'aux mêmes émissions' : 'à une même puissance'}.`;
       const stacked = month || width < 820;
       const pair = document.createElement('div');
       pair.className = `compare-pair${stacked ? ' stacked' : ''}`;
@@ -808,21 +877,21 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
       for (const [who, rows, label] of [['A', c.a, labelA], ['B', c.b, labelB]]) {
         const box = document.createElement('div');
         box.append(compareHeading(who, label),
-          month ? monthHeatmap(rows, { cap, width: w, colorMax: c.colorMax }) : longHeatmap(rows, { cap, width: w, colorMax: c.colorMax }));
+          month ? monthHeatmap(rows, { cap: co2 ? 0 : cap, width: w, colorMax: c.colorMax }) : longHeatmap(rows, { cap: co2 ? 0 : cap, width: w, colorMax: c.colorMax }));
         pair.append(box);
       }
       cChartEl.replaceChildren(pair);
     } else if (mode === 'delta') {
-      cViewNoteEl.innerHTML = 'Une seule carte : <strong style="color:#b91c1c">rouge</strong> quand B consomme plus que A sur le créneau, <strong style="color:#2563eb">bleu</strong> quand il consomme moins.' +
-        (month ? '' : ' En marge : écart moyen par créneau (en haut) et écart d’énergie de chaque jour (à droite).');
+      cViewNoteEl.innerHTML = 'Une seule carte : <strong style="color:#b91c1c">rouge</strong> quand B ' + (co2 ? 'émet' : 'consomme') + ' plus que A sur le créneau, <strong style="color:#2563eb">bleu</strong> quand il ' + (co2 ? 'émet' : 'consomme') + ' moins.' +
+        (month ? '' : ' En marge : écart moyen par créneau (en haut) et écart ' + (co2 ? 'd’émissions' : 'd’énergie') + ' de chaque jour (à droite).');
       cChartEl.replaceChildren(month ? monthHeatmap(c.delta, { width })
         : longHeatmap(c.delta, { width, margins: marginals(c.deltaMean) }));
     } else {
       const share = cModeEl.value === 'share';
       cViewNoteEl.textContent = share
-        ? 'Chaque créneau en % de l’énergie totale du compteur : compare la forme des journées, indépendamment de la taille des logements.'
-        : 'Journée moyenne des deux compteurs, puissance moyenne de chaque créneau sur les jours communs.';
-      cChartEl.replaceChildren(compareProfileChart(compareProfile(c.meanA, c.meanB), { width, mode: share ? 'share' : 'kw' }));
+        ? `Chaque créneau en % ${co2 ? 'des émissions totales' : 'de l’énergie totale'} du compteur : compare la forme des journées, indépendamment de la taille des logements.`
+        : `Journée moyenne des deux compteurs, ${co2 ? 'émissions moyennes' : 'puissance moyenne'} de chaque créneau sur les jours communs.`;
+      cChartEl.replaceChildren(compareProfileChart(compareProfile(c.meanA, c.meanB), { width, mode: share ? 'share' : co2 ? 'g' : 'kw', shareOf: co2 ? 'des émissions' : 'de l’énergie' }));
     }
   }
 
@@ -844,7 +913,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
       renderKpis(kpisEl, summarize(state.points), m, t);
     },
     setPoints(points, { demo = false, label = 'A' } = {}) {
-      Object.assign(state, { points, demo, label, priced: null, priceError: '', tension: null, tensionError: '' });
+      Object.assign(state, { points, demo, label, priced: null, priceError: '', tension: null, tensionError: '', co2: null, co2Intensity: null, co2Error: '', co2Loading: null });
       weekEl.replaceChildren();
       tensionWeekEl.replaceChildren();
       resetBattery();
@@ -858,32 +927,38 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl }) {
       const { view, cap, agg, step, metric } = getOptions();
       const power = metric === 'power';
       // Agrégation sans effet si chaque case ne contient qu'une mesure (ex. pas de 30 min sur une courbe Linky),
-      // ou pour le prix (toujours moyenné) et le coût (toujours sommé)
+      // ou pour le prix (toujours moyenné), le coût et le CO2 (toujours sommés)
       const single = step <= stepMinutes(state.points);
       aggEl.disabled = single || !power;
-      aggEl.title = !power ? 'Prix moyenné et coût sommé sur chaque case' : single ? 'Une seule mesure par case à ce pas de temps : rien à agréger' : '';
+      aggEl.title = !power ? 'Prix moyenné, coût et CO₂ sommés sur chaque case' : single ? 'Une seule mesure par case à ce pas de temps : rien à agréger' : '';
       capEl.disabled = !power;
       const width = chartEl.clientWidth || 720;
       const market = renderMarket(step, width);
       renderTension(width);
       renderBattery(width);
-      renderCompare(width, { view, cap, agg, step });
+      const co2 = metric === 'co2';
+      if (co2 && !state.co2 && !state.co2Error) loadCo2();
+      renderCompare(width, { view, cap, agg, step, metric });
       if (state.priced && !bForm.dataset.coverageFor) { bForm.dataset.coverageFor = '1'; renderCoverage(); }
       renderKpis(kpisEl, summarize(state.points), market, market && tariffSummary());
       blocksBar.hidden = false;
       syncToggleAll();
-      if (!power && !state.priced) {
+      unitBar.hidden = false;
+      for (const r of unitRadios) r.checked = r.value === metric; // aucun des deux pour le prix et le coût
+      const source = power ? state.points : co2 ? state.co2 : state.priced;
+      renderCo2Note(co2 && Boolean(source));
+      if (!source) {
         state.chart = null;
         exportsEl.hidden = true;
-        chartEl.replaceChildren(placeholder(state.priceError || 'Chargement des prix de marché…'));
+        chartEl.replaceChildren(placeholder(co2 ? state.co2Error || 'Chargement de l’intensité CO₂…' : state.priceError || 'Chargement des prix de marché…'));
         return;
       }
-      const rows = aggregate(power ? state.points : state.priced, { agg, cap, step, metric });
+      const rows = aggregate(source, { agg, cap, step, metric });
       // Vue « long » : histogrammes en marge (moyenne par créneau, total ou moyenne par jour), calculés
       // sur la moyenne des mesures même si l'agrégation affichée est le maximum
       const marginRows = power && agg !== 'mean' ? aggregate(state.points, { agg: 'mean', step, metric }) : rows;
-      state.chart = view === 'month' ? monthHeatmap(rows, { cap, width })
-        : longHeatmap(rows, { cap, width, margins: marginals(marginRows) });
+      state.chart = view === 'month' ? monthHeatmap(rows, { cap: power ? cap : 0, width })
+        : longHeatmap(rows, { cap: power ? cap : 0, width, margins: marginals(marginRows) });
       chartEl.replaceChildren(state.chart);
       exportsEl.hidden = false;
     },
@@ -906,6 +981,7 @@ const apiPanel = makePanel(document.getElementById('panel-api'), {
   filePrefix: 'optiwatt-courbe',
   aggEl: apiForm.agg,
   capEl: apiForm.cap,
+  metricEl: apiForm.metric,
   getOptions: () => ({ view: 'long', cap: +apiForm.cap.value, agg: apiForm.agg.value, step: +apiForm.step.value, metric: apiForm.metric.value }),
 });
 
@@ -924,7 +1000,7 @@ const apiPanel = makePanel(document.getElementById('panel-api'), {
   apiForm.querySelector('[data-toggle-token]').addEventListener('click', () => {
     apiForm.token.type = apiForm.token.type === 'password' ? 'text' : 'password';
   });
-  for (const name of ['cap', 'agg', 'step', 'metric']) apiForm[name].addEventListener('change', () => apiPanel.render());
+  for (const name of ['cap', 'agg', 'step']) apiForm[name].addEventListener('change', () => apiPanel.render());
 })();
 
 // ---------- Budget d'appels du jour ----------
@@ -1001,10 +1077,11 @@ const csvPanel = makePanel(document.getElementById('panel-csv'), {
   filePrefix: 'optiwatt-enedis',
   aggEl: csvForm.agg,
   capEl: csvForm.cap,
+  metricEl: csvForm.metric,
   getOptions: () => ({ view: csvForm.view.value, cap: +csvForm.cap.value, agg: csvForm.agg.value, step: +csvForm.step.value, metric: csvForm.metric.value }),
 });
 csvForm.cap.value = '0';
-for (const name of ['view', 'cap', 'agg', 'step', 'metric']) csvForm[name].addEventListener('change', () => csvPanel.render());
+for (const name of ['view', 'cap', 'agg', 'step']) csvForm[name].addEventListener('change', () => csvPanel.render());
 
 csvForm.file.addEventListener('change', async () => {
   const file = csvForm.file.files[0];

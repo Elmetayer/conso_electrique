@@ -18,22 +18,28 @@ const fmtMonth = (ym) => `${MONTHS[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 // Échelles de couleur selon la grandeur affichée
 // - puissance : séquentielle à une teinte (clair = faible, foncé = forte puissance)
 // - prix et coût : divergente centrée sur 0 (bleu = négatif, rouge = positif), les prix pouvant être négatifs
+// - CO2 : séquentielle violette, pour ne pas la confondre avec la puissance
 // Sans plafond : bornes = 1er et 99e centiles, pour qu'un pic isolé n'écrase pas les contrastes
 const fmtNum = (v, d) => v.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
 const quantile = (sorted, q) => sorted[Math.floor((sorted.length - 1) * q)];
+/** Masse de CO2 : en g, ou en kg à partir de 1 000 g. */
+export const fmtCo2 = (g) => (g >= 1000 ? `${fmtNum(g / 1000, 2)} kg CO₂` : `${fmtNum(g, g < 100 ? 1 : 0)} g CO₂`);
 export const METRICS = {
   power: { label: 'Puissance (W)', fmt: (v) => fmtW(v), tick: (v) => v.toLocaleString('fr-FR') },
   price: { label: 'Prix day-ahead (€/MWh)', fmt: (v) => `${fmtNum(v, 1)} €/MWh`, tick: (v) => v.toLocaleString('fr-FR') },
   cost: { label: 'Coût au prix de gros (c€)', fmt: (v) => `${fmtNum(v * 100, 2)} c€`, tick: (v) => fmtNum(v * 100, 1) },
+  co2: { label: 'Émissions (g CO₂)', fmt: (v) => fmtCo2(v), tick: (v) => v.toLocaleString('fr-FR') },
   // comparaison de deux PRM : écart de puissance B − A (W)
   delta: { label: 'Écart B − A (W)', fmt: (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmtW(Math.abs(v))}`, tick: (v) => v.toLocaleString('fr-FR') },
+  deltaCo2: { label: 'Écart B − A (g CO₂)', fmt: (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmtCo2(Math.abs(v))}`, tick: (v) => v.toLocaleString('fr-FR') },
 };
 
+const isDelta = (metric) => metric === 'delta' || metric === 'deltaCo2';
 function colorScale(rows, cap, metric = 'power') {
   const sorted = rows.map((r) => r.value).sort((a, b) => a - b);
   const m = METRICS[metric];
   const common = { legend: true, marginLeft: 12, width: 280, label: m.label, tickFormat: m.tick, clamp: true };
-  if (metric === 'delta') { // écart : divergente symétrique (bleu = B consomme moins, rouge = plus)
+  if (isDelta(metric)) { // écart : divergente symétrique (bleu = B consomme moins, rouge = plus)
     const abs = sorted.map(Math.abs).sort((a, b) => a - b);
     const lim = Math.max(quantile(abs, 0.98) ?? 1, 1);
     return { ...common, type: 'diverging', scheme: 'rdbu', reverse: true, pivot: 0, domain: [-lim, lim] };
@@ -42,6 +48,7 @@ function colorScale(rows, cap, metric = 'power') {
     const max = cap > 0 ? cap : quantile(sorted, 0.99) || 1;
     return { ...common, type: 'linear', scheme: 'reds', domain: [0, max] };
   }
+  if (metric === 'co2') return { ...common, type: 'linear', scheme: 'purples', domain: [0, cap > 0 ? cap : quantile(sorted, 0.99) || 1] };
   const lo = Math.min(0, quantile(sorted, 0.01) ?? 0);
   const hi = Math.max(quantile(sorted, 0.99) ?? 1, 1e-6);
   return { ...common, type: 'diverging', scheme: 'rdbu', reverse: true, pivot: 0, symmetric: false, domain: [lo, hi] };
@@ -58,18 +65,21 @@ const stepOf = (rows) => rows[0]?.step ?? 60;
 const tip = {
   format: { x: false, y: false, fx: false, fy: false, fill: false },
 };
+const TIP_LABELS = { power: 'Puissance', price: 'Prix', cost: 'Coût', co2: 'Émissions', delta: 'Écart B − A', deltaCo2: 'Écart B − A' };
+const BASE_OF = { delta: 'power', deltaCo2: 'co2' }; // grandeur comparée par un écart
 const tipChannels = (metric = 'power') => ({
   Jour: (d) => fmtDay(d.date),
   Heure: (d) => `${hhmm(d.slot * d.step)} – ${hhmm((d.slot + 1) * d.step)}`,
-  ...(metric === 'delta' ? { A: (d) => fmtW(d.a), B: (d) => fmtW(d.b) } : {}),
-  [metric === 'power' ? 'Puissance' : metric === 'price' ? 'Prix' : metric === 'delta' ? 'Écart B − A' : 'Coût']:
+  ...(isDelta(metric) ? { A: (d) => METRICS[BASE_OF[metric]].fmt(d.a), B: (d) => METRICS[BASE_OF[metric]].fmt(d.b) } : {}),
+  ...(metric === 'co2' ? { Énergie: (d) => `${fmtNum(d.kWh, 2)} kWh`, Intensité: (d) => (d.kWh > 0 ? `${fmtNum(d.raw / d.kWh, 0)} g/kWh` : '—') } : {}),
+  [TIP_LABELS[metric]]:
     (d) => METRICS[metric].fmt(d.raw) + (d.capped ? ' (plafonnée)' : ''),
 });
 const metricOf = (rows) => rows[0]?.metric ?? 'power';
 
 /**
  * Heatmap « long » : une ligne par jour (plus récent en haut), une colonne par créneau (1 h ou 30 min).
- * `colorMax` = borne haute imposée de l'échelle de puissance (deux cartes comparables), sinon plafond ou 99e centile.
+ * `colorMax` = borne haute imposée de l'échelle de puissance ou de CO2 (deux cartes comparables), sinon plafond ou 99e centile.
  */
 export function longHeatmap(rows, { cap, width = 720, margins = null, colorMax = 0 } = {}) {
   const step = stepOf(rows);
@@ -103,8 +113,8 @@ export function longHeatmap(rows, { cap, width = 720, margins = null, colorMax =
   if (!margins) return heat;
 
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#c2410c';
-  const fill = (d) => (d.v < 0 ? '#2563eb' : accent);
-  const M = MARGIN_UNITS[metric];
+  const fill = (d) => (d.v < 0 ? '#2563eb' : metric === 'co2' ? CO2_COLOR : accent);
+  const M = metric === 'co2' || metric === 'deltaCo2' ? co2MarginUnits(margins.byDay, metric === 'deltaCo2') : MARGIN_UNITS[metric];
   const slotData = margins.bySlot.map((d) => ({ ...d, v: M.slot.conv(d.value) }));
   const dayData = margins.byDay.map((d) => ({ ...d, v: M.day.conv(d.value) }));
   const top = Plot.plot({
@@ -123,7 +133,7 @@ export function longHeatmap(rows, { cap, width = 720, margins = null, colorMax =
     ...frame, marginLeft: 6, marginRight: 18,
     width: sideW, height: heatH,
     y: { ...yBand, axis: null },
-    x: { axis: 'top', label: M.day.label, grid: true, ticks: 2, tickFormat: (v) => fmtNum(v, M.day.digits), labelAnchor: 'left' },
+    x: { axis: 'top', label: M.day.label, grid: true, ticks: isDelta(metric) ? 3 : 2, tickSize: 3, tickPadding: 1, tickFormat: (v) => fmtNum(v, M.day.digits), labelAnchor: 'left' },
     marks: [
       Plot.barX(dayData, { y: 'date', x: 'v', fill, fillOpacity: 0.75, inset: rowH > 6 ? 0.5 : 0,
         channels: { Jour: (d) => fmtDay(d.date), [M.day.tip]: (d) => `${fmtNum(d.v, M.day.digits + 1)} ${M.day.unit}` },
@@ -161,6 +171,18 @@ const MARGIN_UNITS = {
     day: { label: '€ / jour', tip: 'Coût du jour', unit: '€', digits: 1, conv: (v) => v },
   },
 };
+
+const CO2_COLOR = '#7c3aed';
+/** Émissions : g par créneau ; par jour, kg dès qu'une journée atteint 1 000 g (une seule unité par axe). */
+function co2MarginUnits(byDay, delta) {
+  const kg = byDay.some((d) => Math.abs(d.value) >= 1000);
+  const tip = delta ? 'Écart du jour B − A' : 'Émissions du jour';
+  return {
+    slot: { label: delta ? 'écart moyen (g CO₂)' : 'g CO₂ moyen', tip: delta ? 'Écart moyen B − A' : 'Émissions moyennes', unit: 'g CO₂', digits: 0, conv: (v) => v },
+    day: kg ? { label: 'kg CO₂ / jour', tip, unit: 'kg CO₂', digits: 1, conv: (v) => v / 1000 }
+      : { label: 'g CO₂ / jour', tip, unit: 'g CO₂', digits: 0, conv: (v) => v },
+  };
+}
 
 /** Heatmap « par mois » : petits multiples, un mois = jours (x) × créneaux (y, 0 h en haut). */
 export function monthHeatmap(rows, { cap, width = 960, colorMax = 0 } = {}) {
@@ -518,12 +540,12 @@ export const COMPARE_COLORS = { A: '#c2410c', B: '#2563eb' };
 
 /**
  * Profil journalier moyen de deux compteurs superposés (sortie de compareProfile()).
- * mode 'kw' = puissance moyenne (kW) ; 'share' = part de l'énergie totale de chaque compteur (%).
+ * mode 'kw' = puissance moyenne (kW) ; 'g' = émissions moyennes par créneau (g CO2) ; 'share' = part du total de chaque compteur (%).
  */
-export function compareProfileChart(profile, { width = 720, mode = 'kw' } = {}) {
+export function compareProfileChart(profile, { width = 720, mode = 'kw', shareOf = 'de l’énergie' } = {}) {
   const step = profile[0]?.step ?? 60;
   const share = mode === 'share';
-  const y = share ? 'share' : 'kw';
+  const y = mode;
   // créneau prolongé d'un pas pour que la courbe en escalier couvre aussi le dernier créneau
   const data = profile.flatMap((d) => (d.slot === 1440 / step - 1 ? [d, { ...d, slot: d.slot + 1, end: true }] : [d]));
   return Plot.plot({
@@ -531,14 +553,14 @@ export function compareProfileChart(profile, { width = 720, mode = 'kw' } = {}) 
     height: 260,
     marginLeft: 44,
     x: { domain: [0, 1440 / step], label: null, ticks: Array.from({ length: 9 }, (_, i) => (i * 180) / step), tickFormat: (s) => `${(s * step) / 60}h` },
-    y: { grid: true, label: share ? '% de l’énergie du compteur' : 'kW moyen', tickFormat: (v) => fmtNum(v, share ? 1 : 1) },
+    y: { grid: true, label: share ? `% ${shareOf} du compteur` : mode === 'g' ? 'g CO₂ moyen' : 'kW moyen', tickFormat: (v) => fmtNum(v, mode === 'g' ? 0 : 1) },
     color: { domain: ['A', 'B'], range: [COMPARE_COLORS.A, COMPARE_COLORS.B], legend: true },
     marks: [
       Plot.ruleY([0]),
       Plot.lineY(data, { x: 'slot', y, stroke: 'who', strokeWidth: 2, curve: 'step-after' }),
       Plot.tip(profile, Plot.pointerX({ x: (d) => d.slot + 0.5, y, stroke: 'who',
         channels: { Compteur: 'who', Créneau: (d) => `${hhmm(d.slot * d.step)} – ${hhmm((d.slot + 1) * d.step)}`,
-          [share ? 'Part' : 'Puissance moyenne']: (d) => (share ? `${fmtNum(d.share, 1)} %` : `${fmtNum(d.kw, 2)} kW`) },
+          [share ? 'Part' : mode === 'g' ? 'Émissions moyennes' : 'Puissance moyenne']: (d) => (share ? `${fmtNum(d.share, 1)} %` : mode === 'g' ? fmtCo2(d.g) : `${fmtNum(d.kw, 2)} kW`) },
         format: { x: false, y: false, stroke: false } })),
     ],
   });

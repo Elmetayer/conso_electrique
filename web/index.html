@@ -56,6 +56,7 @@
             <option value="power" selected>Puissance (W)</option>
             <option value="price">Prix de gros day-ahead (€/MWh)</option>
             <option value="cost">Coût au prix de gros (€)</option>
+            <option value="co2">Émissions de CO₂ (g)</option>
           </select>
         </label>
         <label>Nombre de jours : <output name="daysOut">7</output>
@@ -85,6 +86,13 @@
         </div>
         <details class="block" data-block="heatmap" open>
           <summary><h3>Carte de chaleur</h3></summary>
+          <div data-unit-bar hidden>
+            <div class="seg" role="radiogroup" aria-label="Unité de la carte">
+              <label><input type="radio" name="unit-api" value="power" checked /> Consommation (W, kWh)</label>
+              <label><input type="radio" name="unit-api" value="co2" /> CO₂ (g)</label>
+            </div>
+          </div>
+          <p class="market-note" data-co2-note hidden></p>
           <div class="chart" data-chart></div>
           <div class="exports" data-exports hidden>
             <button type="button" data-export="png">PNG</button>
@@ -94,7 +102,7 @@
         </details>
         <details class="block compare" data-block="comparaison" data-compare open hidden>
           <summary><h3>Comparer deux PRM</h3></summary>
-          <p class="market-note">Compare la consommation affichée ci-dessus (<strong>A</strong>) à celle d'un second compteur (<strong>B</strong>) : même pas de temps, même agrégation, même plafond. Seuls les créneaux présents dans les deux séries sont comparés.</p>
+          <p class="market-note">Compare la consommation affichée ci-dessus (<strong>A</strong>) à celle d'un second compteur (<strong>B</strong>) : même pas de temps, même agrégation, même plafond. Seuls les créneaux présents dans les deux séries sont comparés, en consommation ou en CO₂.</p>
           <form class="compare-form" data-compare-form novalidate autocomplete="off">
             <label>Source du PRM B <select name="source"><option value="api" selected>API conso.boris.sh</option><option value="csv">Fichier Enedis</option></select></label>
             <label data-source="api">Numéro de PRM B <input name="prm" inputmode="numeric" pattern="\d{14}" maxlength="14" placeholder="14 chiffres" /></label>
@@ -108,10 +116,14 @@
             </div>
           </form>
           <div data-compare-result hidden>
+            <div class="seg" data-compare-unit role="radiogroup" aria-label="Unité de la comparaison">
+              <label><input type="radio" name="compare-unit-api" value="power" checked /> Consommation (W, kWh)</label>
+              <label><input type="radio" name="compare-unit-api" value="co2" /> CO₂ (g)</label>
+            </div>
             <p class="market-note" data-compare-note></p>
             <div class="kpis" data-compare-kpis></div>
             <div class="market-head">
-              <div class="seg" role="radiogroup" aria-label="Vue de la comparaison">
+              <div class="seg" data-compare-view role="radiogroup" aria-label="Vue de la comparaison">
                 <label><input type="radio" name="compare-view-api" value="side" checked /> Côte à côte</label>
                 <label><input type="radio" name="compare-view-api" value="delta" /> Écart B − A</label>
                 <label><input type="radio" name="compare-view-api" value="profile" /> Profil comparé</label>
@@ -305,6 +317,7 @@
             <option value="power" selected>Puissance (W)</option>
             <option value="price">Prix de gros day-ahead (€/MWh)</option>
             <option value="cost">Coût au prix de gros (€)</option>
+            <option value="co2">Émissions de CO₂ (g)</option>
           </select>
         </label>
         <div class="actions">
@@ -319,6 +332,13 @@
         </div>
         <details class="block" data-block="heatmap" open>
           <summary><h3>Carte de chaleur</h3></summary>
+          <div data-unit-bar hidden>
+            <div class="seg" role="radiogroup" aria-label="Unité de la carte">
+              <label><input type="radio" name="unit-csv" value="power" checked /> Consommation (W, kWh)</label>
+              <label><input type="radio" name="unit-csv" value="co2" /> CO₂ (g)</label>
+            </div>
+          </div>
+          <p class="market-note" data-co2-note hidden></p>
           <div class="chart" data-chart></div>
           <div class="exports" data-exports hidden>
             <button type="button" data-export="png">PNG</button>
@@ -328,7 +348,7 @@
         </details>
         <details class="block compare" data-block="comparaison" data-compare open hidden>
           <summary><h3>Comparer deux PRM</h3></summary>
-          <p class="market-note">Compare la consommation affichée ci-dessus (<strong>A</strong>) à celle d'un second compteur (<strong>B</strong>) : même pas de temps, même agrégation, même plafond. Seuls les créneaux présents dans les deux séries sont comparés.</p>
+          <p class="market-note">Compare la consommation affichée ci-dessus (<strong>A</strong>) à celle d'un second compteur (<strong>B</strong>) : même pas de temps, même agrégation, même plafond. Seuls les créneaux présents dans les deux séries sont comparés, en consommation ou en CO₂.</p>
           <form class="compare-form" data-compare-form novalidate autocomplete="off">
             <label>Source du PRM B <select name="source"><option value="api">API conso.boris.sh</option><option value="csv" selected>Fichier Enedis</option></select></label>
             <label data-source="api">Numéro de PRM B <input name="prm" inputmode="numeric" pattern="\d{14}" maxlength="14" placeholder="14 chiffres" /></label>
@@ -342,10 +362,14 @@
             </div>
           </form>
           <div data-compare-result hidden>
+            <div class="seg" data-compare-unit role="radiogroup" aria-label="Unité de la comparaison">
+              <label><input type="radio" name="compare-unit-csv" value="power" checked /> Consommation (W, kWh)</label>
+              <label><input type="radio" name="compare-unit-csv" value="co2" /> CO₂ (g)</label>
+            </div>
             <p class="market-note" data-compare-note></p>
             <div class="kpis" data-compare-kpis></div>
             <div class="market-head">
-              <div class="seg" role="radiogroup" aria-label="Vue de la comparaison">
+              <div class="seg" data-compare-view role="radiogroup" aria-label="Vue de la comparaison">
                 <label><input type="radio" name="compare-view-csv" value="side" checked /> Côte à côte</label>
                 <label><input type="radio" name="compare-view-csv" value="delta" /> Écart B − A</label>
                 <label><input type="radio" name="compare-view-csv" value="profile" /> Profil comparé</label>
@@ -506,7 +530,7 @@
   </main>
 
   <footer class="footer">
-    Données : <a href="https://conso.boris.sh" rel="noopener">Conso API</a> / Enedis ; prix day-ahead : <a href="https://transparency.entsoe.eu" rel="noopener">ENTSO-E Transparency Platform</a> ; Ecowatt : <a href="https://data.rte-france.com" rel="noopener">RTE (API data.rte-france.com)</a> ; déséquilibre du système et prix des écarts : RTE, publiés sur ENTSO-E. Vos données restent dans votre navigateur.
+    Données : <a href="https://conso.boris.sh" rel="noopener">Conso API</a> / Enedis ; prix day-ahead : <a href="https://transparency.entsoe.eu" rel="noopener">ENTSO-E Transparency Platform</a> ; Ecowatt : <a href="https://data.rte-france.com" rel="noopener">RTE (API data.rte-france.com)</a> ; déséquilibre du système et prix des écarts : RTE, publiés sur ENTSO-E ; intensité CO₂ : <a href="https://www.rte-france.com/eco2mix" rel="noopener">RTE éco2mix</a>, via <a href="https://odre.opendatasoft.com" rel="noopener">ODRÉ</a>. Vos données restent dans votre navigateur.
   </footer>
   <script type="module" src="/src/main.js"></script>
 </body>
