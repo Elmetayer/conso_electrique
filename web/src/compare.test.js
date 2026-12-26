@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseTimestamp } from './data.js';
+import { marginals, parseTimestamp } from './data.js';
 import { compareProfile, comparePoints, deltaRows, isNight } from './compare.js';
 
 // Courbe au pas de 30 min : `fn(heure)` donne la puissance (W) ; mesures horodatées en fin d'intervalle
@@ -53,6 +53,35 @@ describe('comparePoints', () => {
     expect(c.energyA).toBeCloseTo(24);
     expect(c.deltaMean.every((r) => r.raw === 0)).toBe(true);
     expect(c.delta.every((r) => r.raw === -1000)).toBe(true);
+  });
+});
+
+describe('comparePoints en CO2', () => {
+  // 1 kW pour A et 2 kW pour B toute la journée ; 50 g/kWh la nuit de A, 20 sinon ; pas d'intensité le 3 janvier
+  const g = (pts) => pts.map((p) => {
+    const s = new Date(p.t.getTime() - 60_000);
+    return { ...p, g: s.getUTCDate() === 3 ? null : s.getUTCHours() < 6 ? 50 : 20 };
+  });
+  const a = g(curve('2026-01-01', 3, () => 1000));
+  const b = g(curve('2026-01-02', 3, (h) => (h < 6 ? 0 : 2000)));
+  const c = comparePoints(a, b, { step: 60, agg: 'max', cap: 10, metric: 'co2' });
+  it('totalise en grammes sur les créneaux communs qui ont une intensité', () => {
+    expect(c.days).toBe(1); // le 2 janvier
+    expect(c.totalA).toBeCloseTo(6 * 50 + 18 * 20);
+    expect(c.totalB).toBeCloseTo(18 * 2 * 20);
+    expect(c.energyA).toBeCloseTo(24);
+    expect(c.energyB).toBeCloseTo(36);
+    expect(c.nightA).toBeCloseTo((6 * 50 + 2 * 20) / 660);
+  });
+  it('ignore agrégation et plafond, et compte les jours d’un seul côté sur les mesures', () => {
+    expect(c.colorMax).toBe(50);
+    expect(c.a.some((r) => r.capped)).toBe(false);
+    expect([c.onlyA, c.onlyB]).toEqual([1, 1]);
+  });
+  it('écart et profil en grammes', () => {
+    expect(c.delta[0]).toMatchObject({ metric: 'deltaCo2', raw: -50, a: 50, b: 0 });
+    expect(marginals(c.deltaMean).byDay[0].value).toBeCloseTo(60);
+    expect(compareProfile(c.meanA, c.meanB).find((x) => x.who === 'B' && x.slot === 12).g).toBeCloseTo(40);
   });
 });
 
