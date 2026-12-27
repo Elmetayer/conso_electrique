@@ -1,0 +1,442 @@
+// Import d'un fichier de consommation (fonctions pures, testées dans import.test.js).
+//
+// 1. readTables : fichier -> tableaux de textes (CSV quel que soit le séparateur ou l'encodage, .xlsx, .zip) ;
+// 2. guessLayout : repère la ligne d'en-tête, les colonnes de date et de valeur, l'unité ;
+//    ce qui n'est pas certain est listé dans `doubts`, et l'interface demande confirmation (import-form.js) ;
+// 3. extractPoints : applique ces choix et rend des puissances moyennes en W, datées de la FIN de
+//    l'intervalle, comme le reste de l'application l'attend (voir data.js).
+import { stepMinutes } from './data.js';
+
+export const UNITS = ['W', 'kW', 'Wh', 'kWh'];
+
+/** Erreur dont le message s'adresse à l'utilisateur. */
+export class ImportError extends Error {}
+
+const LOAD_CURVE_HINT = 'Il faut la courbe de charge (consommation horaire), avec une mesure toutes les 60 minutes au plus.';
+const NOTHING = 'Aucune mesure reconnue. Le fichier doit contenir une colonne de date et heure et une colonne de consommation.';
+
+// ---------- 1. Lecture du fichier ----------
+
+/** Texte d'un fichier : UTF-8, UTF-16 (« Texte Unicode » d'Excel) ou, à défaut, Windows-1252. */
+export function decodeText(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
+function splitRows(text, sep) {
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let quoted = false;
+  const endRow = () => { row.push(cell); rows.push(row); row = []; cell = ''; };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch !== '"') cell += ch;
+      else if (text[i + 1] === '"') { cell += '"'; i++; }
+      else quoted = false;
+    } else if (ch === '"' && cell.trim() === '') { quoted = true; cell = ''; }
+    else if (ch === sep) { row.push(cell); cell = ''; }
+    else if (ch === '\n') endRow();
+    else if (ch !== '\r') cell += ch;
+  }
+  if (cell !== '' || row.length) endRow();
+  return rows;
+}
+
+/** Découpe un texte en lignes et cellules. La virgule vient en dernier : elle peut être une décimale. */
+export function parseDelimited(text) {
+  const clean = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const head = clean.split('\n', 300).join('\n');
+  let best = { sep: ';', share: 0 };
+  for (const sep of [';', '\t', '|', ',']) {
+    const rows = splitRows(head, sep).filter((r) => r.some((c) => c.trim()));
+    const share = rows.filter((r) => r.length > 1).length / (rows.length || 1);
+    if (share >= 0.6) { best = { sep, share }; break; }
+    if (share > best.share) best = { sep, share };
+  }
+  return splitRows(clean, best.sep);
+}
+
+const startsWith = (bytes, ...sig) => sig.every((b, i) => bytes[i] === b);
+
+/** Fichier -> tableaux de textes : un par feuille de classeur, un seul pour un CSV. */
+export async function readTables(bytes, name = '', nested = false) {
+  if (!bytes.length) throw new ImportError('Ce fichier est vide.');
+  if (startsWith(bytes, 0x50, 0x4b)) {
+    const { openZip } = await import('./xlsx.js');
+    let content;
+    try {
+      content = openZip(bytes);
+    } catch {
+      throw new ImportError('Ce fichier Excel ou ZIP est illisible. Téléchargez-le à nouveau.');
+    }
+    if (content.tables) return content.tables;
+    const files = content.files.filter((f) => /\.(csv|txt|tsv|xlsx)$/i.test(f.name));
+    if (nested || !files.length) throw new ImportError('Cette archive ZIP ne contient aucun fichier CSV ou Excel.');
+    const tables = [];
+    for (const f of files) tables.push(...await readTables(f.bytes, f.name, true));
+    return tables;
+  }
+  if (startsWith(bytes, 0xd0, 0xcf, 0x11, 0xe0)) {
+    throw new ImportError("Ce fichier est à l'ancien format Excel (.xls) ou protégé par mot de passe. Enregistrez-le en .xlsx ou en CSV, puis réessayez.");
+  }
+  if (startsWith(bytes, 0x25, 0x50, 0x44, 0x46)) throw new ImportError('Les fichiers PDF ne peuvent pas être importés. Choisissez un export CSV ou Excel.');
+  return [{ name, rows: parseDelimited(decodeText(bytes)) }];
+}
+
+// ---------- Dates et nombres ----------
+
+const DATE_RE = /^(?:(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})|(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2}))(?:(?:\s*T\s*|\s+(?:à\s+)?)(.+))?$/i;
+const TIME_RE = /^(\d{1,2})\s*[:h]\s*(\d{2})?(?:\s*[:m]\s*(\d{2})(?:[.,]\d+)?)?\s*(Z|UTC|GMT|[+-]\d{2}:?\d{2})?$/i;
+
+const lastSunday = (year, month) => {
+  const d = new Date(Date.UTC(year, month + 1, 0));
+  return d.getTime() - d.getUTCDay() * 86_400_000;
+};
+/** Décalage de l'heure française avec UTC, en minutes (l'heure change à 1 h UTC, le dernier dimanche de mars et d'octobre). */
+function parisOffset(ms) {
+  const y = new Date(ms).getUTCFullYear();
+  return ms >= lastSunday(y, 2) + 3_600_000 && ms < lastSunday(y, 9) + 3_600_000 ? 120 : 60;
+}
+
+function readTime(raw) {
+  const m = String(raw).trim().match(TIME_RE);
+  if (!m || +m[1] > 24 || +(m[2] ?? 0) > 59 || (+m[1] === 24 && +(m[2] ?? 0) > 0)) return null;
+  // Z ou +00:00 : heure UTC, à ramener en heure française. Les autres décalages accompagnent une heure déjà locale.
+  return { ms: ((+m[1] * 60 + +(m[2] ?? 0)) * 60 + +(m[3] ?? 0)) * 1000, utc: /^(z|utc|gmt|[+-]00:?00)$/i.test(m[4] ?? '') };
+}
+
+/** Lit une cellule de date et/ou d'heure -> { day?: ms, ms?: ms depuis minuit, utc?: boolean } ou null. Jour avant mois. */
+export function readWhen(raw) {
+  const s = String(raw ?? '').trim();
+  const time = readTime(s);
+  if (time) return time;
+  const m = s.match(DATE_RE);
+  if (!m) return null;
+  const [y, mo, d] = m[1] ? [+m[1], +m[2], +m[3]] : [+m[6] + (m[6].length === 2 ? 2000 : 0), +m[5], +m[4]];
+  const day = Date.UTC(y, mo - 1, d);
+  if (mo < 1 || mo > 12 || new Date(day).getUTCDate() !== d) return null;
+  if (m[7] == null) return { day };
+  const t = readTime(m[7]);
+  return t && { day, ...t };
+}
+
+/** "1 234,5", "1.234,5", "1234.5", "412 W" -> nombre ou NaN. */
+export function readNumber(raw) {
+  let s = String(raw ?? '').replace(/[\s'’]/g, '').replace(/(k?wh?)$/i, '');
+  if (s.includes(',') && s.includes('.')) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replaceAll('.', '') : s.replaceAll(',', '');
+  s = s.replace(',', '.');
+  return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s) ? Number(s) : NaN;
+}
+
+/** Date Excel restée en nombre de jours dans un CSV (45658,003472). */
+function readSerial(raw) {
+  const n = readNumber(raw);
+  if (!(n > 30_000 && n < 80_000)) return null;
+  const ms = Date.UTC(1899, 11, 30) + Math.round(n * 86_400) * 1000;
+  const inDay = ms % 86_400_000;
+  return { day: ms - inDay, ms: inDay };
+}
+
+// ---------- 2. Reconnaissance des colonnes ----------
+
+const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[_\s]+/g, ' ').trim();
+
+const isStart = (n) => /\b(debut|start|from|depuis)\b/.test(n);
+/** Ressemblance d'un titre (normalisé) avec une colonne de date : 0 = aucune. */
+function dateScore(n) {
+  if (/horodat|timestamp|datetime/.test(n)) return 5;
+  if (/\b(fin|end)\b/.test(n)) return 4;
+  if (isStart(n)) return 2;
+  return /\b(date|jour|heure|time|day|hour|periode)\b/.test(n) ? 3 : 0;
+}
+/** Ressemblance d'un titre (normalisé) avec une colonne de consommation : 0 = aucune. */
+function valueScore(n) {
+  if (/\b(prm|pdl|id|identifiant|nature|type|statut|pas|index|indice|grandeur|etape|unite|unit|prix|price|cout|cost|temperature|tarif)\b|€|euro/.test(n)) return 0;
+  if (/\b(production|produit|injection|injectee?|surplus|export)\b/.test(n)) return 0;
+  if (/\b(valeur|value|puissances?|power|consommations?|conso|consumption|energie|energy|soutiree?)\b/.test(n)) return 3;
+  return unitOf(n) ? 2 : 0;
+}
+/** Unité citée dans un titre ou une cellule (« Valeur (en kW) », « Watt ») ou null. */
+export function unitOf(text) {
+  const n = norm(text);
+  if (/\b(kwh|kilowatts?[- ]?heures?)\b/.test(n)) return 'kWh';
+  if (/\b(wh|watts?[- ]?heures?)\b/.test(n)) return 'Wh';
+  if (/\b(kw|kilowatts?)\b/.test(n)) return 'kW';
+  return /\b(w|watts?)\b/.test(n) ? 'W' : null;
+}
+
+const filled = (row) => row.some((c) => String(c ?? '').trim());
+const isData = (row) => {
+  const when = row.findIndex((c) => readWhen(c) || false);
+  return when !== -1 && row.some((c, i) => i !== when && !Number.isNaN(readNumber(c)));
+};
+
+/** Ligne d'en-tête : { header: index ou -1, first: première ligne de données } ou null. */
+function findHeader(rows) {
+  const limit = Math.min(rows.length, 100);
+  // Le bon titre est le dernier avant les données : un préambule peut contenir « Période » et « Consommation ».
+  let titles = -1;
+  for (let i = 0; i < limit; i++) {
+    const names = rows[i].map(norm);
+    const value = names.findIndex((n) => valueScore(n) > 0);
+    if (value !== -1 && names.some((n, j) => j !== value && dateScore(n) > 0)) titles = i;
+    else if (titles !== -1 && isData(rows[i])) break;
+  }
+  if (titles !== -1) return { header: titles, first: titles + 1 };
+  // Titres inconnus ou absents : deux lignes de données de suite, et la ligne de textes juste au-dessus.
+  for (let i = 0; i < limit; i++) {
+    if (!isData(rows[i]) || (rows[i + 1] && filled(rows[i + 1]) && !isData(rows[i + 1]))) continue;
+    const above = rows[i - 1];
+    const titled = above && above.filter((c) => String(c).trim()).length > 1 && above.every((c) => !readWhen(c) && Number.isNaN(readNumber(c)));
+    return { header: titled ? i - 1 : -1, first: i };
+  }
+  return null;
+}
+
+/** Unité donnée dans le préambule : « Unité » avec sa valeur dessous (Enedis) ou à droite. */
+function preambleUnit(rows, header) {
+  for (let i = 0; i < header; i++) {
+    const j = rows[i].findIndex((c) => /^unite?\b/.test(norm(c)));
+    if (j !== -1) return unitOf(rows[i + 1]?.[j]) ?? unitOf(rows[i][j + 1]) ?? null;
+  }
+  return null;
+}
+
+/** Nature de chaque colonne, d'après ses premières cellules remplies. */
+function describeColumns(rows, header, first) {
+  const names = header === -1 ? [] : rows[header];
+  const sample = rows.slice(first, first + 400).filter(filled);
+  const width = Math.max(names.length, ...sample.map((r) => r.length));
+  return Array.from({ length: width }, (_, index) => {
+    const label = String(names[index] ?? '').trim();
+    const n = norm(label);
+    const cells = sample.map((r) => String(r[index] ?? '').trim()).filter(Boolean);
+    const count = { full: 0, day: 0, time: 0, number: 0 };
+    for (const c of cells) {
+      const w = readWhen(c) ?? (dateScore(n) ? readSerial(c) : null);
+      if (w) count[w.day == null ? 'time' : w.ms == null ? 'day' : 'full']++;
+      else if (!Number.isNaN(readNumber(c))) count.number++;
+    }
+    const most = (k) => cells.length > 0 && count[k] / cells.length >= 0.8;
+    let kind = 'text';
+    if (count.full && (count.full + count.day) / cells.length >= 0.8) kind = 'full';
+    else if (count.day && count.time > count.day) kind = 'blocks'; // EDF : le jour seul sur une ligne, puis ses heures
+    else if (most('day')) kind = 'day';
+    else if (most('time')) kind = 'time';
+    else if (most('number')) kind = 'number';
+    // Un identifiant (PRM à 14 chiffres) n'est pas une mesure.
+    if (kind === 'number' && cells.every((c) => /^\d{11,}$/.test(c))) kind = 'text';
+    return { index, label: label || `Colonne ${index + 1}`, name: n, kind, sample: cells[0] ?? '', cells };
+  });
+}
+
+/** Meilleure colonne selon `score` ; `tie` signale une autre colonne aussi bonne. */
+function pick(columns, score) {
+  const ranked = columns.map((c) => ({ c, s: score(c) })).sort((a, b) => b.s - a.s);
+  return { column: ranked[0]?.c ?? null, score: ranked[0]?.s ?? 0, tie: ranked.length > 1 && ranked[0].s === ranked[1].s };
+}
+
+/**
+ * Devine comment lire un tableau.
+ * @returns {{ header: number, first: number, columns: object[], doubts: ('date'|'value'|'unit')[],
+ *   layout: { date: number, time: number|null, value: number, unit: string|null, stamp: 'start'|'end'|null } }}
+ *   stamp = l'horodatage marque le début ou la fin de la mesure ; null = à déduire des données.
+ */
+export function guessLayout(rows) {
+  const found = findHeader(rows);
+  if (rows.slice(0, 100).some((r) => r.some((c) => dateScore(norm(c))) && r.some((c) => /^(ea[si] [ftd]\d*|index\b)/.test(norm(c))))
+    && !(found?.header >= 0 && rows[found.header].some((c) => valueScore(norm(c))))) {
+    throw new ImportError(`Ce fichier contient des relevés d'index, pas des mesures. ${LOAD_CURVE_HINT}`);
+  }
+  if (!found) throw new ImportError(NOTHING);
+  const { header, first } = found;
+  const columns = describeColumns(rows, header, first);
+  const doubts = [];
+
+  let date = pick(columns.filter((c) => c.kind === 'full' || c.kind === 'blocks'), (c) => dateScore(c.name));
+  let time = null;
+  if (!date.column) {
+    const days = columns.filter((c) => c.kind === 'day');
+    const times = columns.filter((c) => c.kind === 'time');
+    if (!days.length) throw new ImportError(NOTHING);
+    if (!times.length) throw new ImportError(`Ce fichier contient des totaux journaliers, sans heure. ${LOAD_CURVE_HINT}`);
+    date = pick(days, (c) => dateScore(c.name));
+    time = pick(times, (c) => dateScore(c.name));
+  }
+  if (date.tie || time?.tie) doubts.push('date');
+
+  const numbers = columns.filter((c) => c.kind === 'number' && c !== date.column);
+  if (!numbers.length) throw new ImportError(NOTHING);
+  const value = pick(numbers, (c) => valueScore(c.name));
+  if (value.tie || (value.score === 0 && numbers.length > 1)) doubts.push('value');
+
+  // Unité : le titre, puis une colonne « Unité », puis le préambule. Sinon, des centaines ne peuvent être que des watts.
+  const unitColumn = columns.find((c) => /^unite?\b/.test(c.name));
+  let unit = unitOf(value.column.label) ?? unitOf(unitColumn?.cells[0]) ?? preambleUnit(rows, header);
+  if (!unit) {
+    const max = Math.max(...value.column.cells.map(readNumber).filter(Number.isFinite));
+    if (max >= 50) unit = 'W';
+    if (max < 50 || /energie|energy|conso/.test(value.column.name)) doubts.push('unit');
+  }
+
+  const when = time?.column ?? date.column;
+  let stamp = null;
+  if (/horodat|\b(fin|end)\b|releve/.test(when.name)) stamp = 'end';
+  else if (isStart(when.name)) stamp = 'start';
+  return {
+    header, first, columns, doubts,
+    layout: { date: date.column.index, time: time?.column.index ?? null, value: value.column.index, unit, stamp },
+  };
+}
+
+// ---------- 3. Extraction des mesures ----------
+
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+
+/** Mesures brutes d'un bloc de lignes, dans l'ordre du fichier. */
+function readBlock(rows, { date, time, value }) {
+  const items = [];
+  let empty = 0;
+  let current = null; // jour en cours, quand il est seul sur sa ligne
+  for (const row of rows) {
+    const cell = row[date];
+    let w = readWhen(cell) ?? readSerial(cell);
+    if (!w) continue;
+    if (time != null) {
+      const t = readWhen(row[time]);
+      if (w.day == null || t?.ms == null) continue;
+      w = { day: w.day, ms: t.ms, utc: t.utc };
+    }
+    const v = readNumber(row[value]);
+    if (w.day == null) {
+      if (current == null) continue;
+      w = { ...w, day: current };
+    } else if (w.ms == null) {
+      current = w.day;
+      if (Number.isNaN(v)) continue;
+      w = { ...w, ms: 0 }; // minuit, écrit sans heure par certains tableurs
+    }
+    if (Number.isNaN(v)) { empty++; continue; }
+    items.push({ day: w.day, ms: w.ms, utc: w.utc, v });
+  }
+  // « 18/11 00:00 » à côté de « 18/11 23:30 » : ce minuit termine la journée, il appartient au lendemain.
+  items.forEach((it, i) => {
+    const late = (o) => o && o.day === it.day && o.ms >= 23 * 60 * MINUTE;
+    if (it.ms === 0 && (late(items[i - 1]) || late(items[i + 1]))) it.nextDay = true;
+  });
+  const points = items.map((it) => {
+    let t = it.day + it.ms + (it.nextDay ? DAY : 0);
+    if (it.utc) t += parisOffset(t) * MINUTE;
+    return { t: new Date(t), v: it.v };
+  }).sort((a, b) => a.t - b.t);
+  return { points, empty };
+}
+
+/** Sépare la consommation du reste quand un fichier mélange plusieurs grandeurs (colonne « Grandeur métier »). */
+function keepConsumption(rows, columns) {
+  const c = columns.find((x) => x.name === 'grandeur metier');
+  if (!c) return rows;
+  const isConso = (r) => /^conso?/.test(norm(r[c.index]));
+  return rows.some(isConso) ? rows.filter((r) => isConso(r) || !filled(r) || norm(r[c.index]) === c.name) : rows;
+}
+
+/**
+ * Applique des choix de lecture (ceux de guessLayout, ou ceux de l'utilisateur).
+ * @returns {{ points: {t: Date, v: number}[], step: number, unit: string, stamp: 'start'|'end', empty: number }}
+ *   points = puissances moyennes en W, datées de la fin de l'intervalle ; empty = lignes datées sans valeur.
+ */
+export function extractPoints(rows, guess, layout = guess.layout) {
+  // Un fichier peut enchaîner plusieurs blocs, avec le même en-tête répété : exports mis bout à bout, ou
+  // consommation puis production puis puissance maximale. On ajoute au plus long ceux qui le prolongent.
+  const title = guess.header === -1 ? null : rows[guess.header].map(norm).join('|');
+  const blocks = [[]];
+  for (const row of keepConsumption(rows.slice(guess.first), guess.columns)) {
+    if (title && row.map(norm).join('|') === title) blocks.push([]);
+    else blocks.at(-1).push(row);
+  }
+  const read = blocks.map((b) => readBlock(b, layout)).filter((b) => b.points.length);
+  if (!read.length) throw new ImportError(NOTHING);
+  const main = read.reduce((a, b) => (b.points.length > a.points.length ? b : a));
+  const step = stepMinutes(main.points.filter((p, i, all) => !i || +p.t !== +all[i - 1].t));
+  const seen = new Map(main.points.map((p) => [+p.t, p.v]));
+  let points = main.points;
+  let empty = main.empty;
+  for (const b of read) {
+    if (b === main || (b.points.length > 1 && stepMinutes(b.points) !== step)) continue;
+    const fresh = b.points.filter((p) => !seen.has(+p.t));
+    if (fresh.length < b.points.length / 2) continue;
+    for (const p of fresh) seen.set(+p.t, p.v);
+    points = points.concat(fresh);
+    empty += b.empty;
+  }
+  points = [...points].sort((a, b) => a.t - b.t);
+
+  if (step >= 1440) throw new ImportError(`Ce fichier contient des totaux journaliers. ${LOAD_CURVE_HINT}`);
+  if (step > 60) throw new ImportError(`Ce fichier contient une mesure toutes les ${Math.round(step / 6) / 10} heures. ${LOAD_CURVE_HINT}`.replace('.', ','));
+
+  // Le changement d'heure d'octobre répète quelques horodatages ; au-delà, plusieurs séries sont mélangées.
+  const repeated = points.filter((p, i) => i && +p.t === +points[i - 1].t);
+  if (repeated.length > points.length * 0.05) {
+    const conflicts = points.filter((p, i) => i && +p.t === +points[i - 1].t && p.v !== points[i - 1].v);
+    if (conflicts.length > points.length * 0.05) {
+      throw new ImportError('Ce fichier mélange plusieurs séries aux mêmes dates (plusieurs compteurs, ou consommation et production). Gardez-en une seule.');
+    }
+    points = points.filter((p, i) => !i || +p.t !== +points[i - 1].t);
+  }
+
+  // Sans indication, des journées complètes de 0 h à 23 h 30 sont datées du début de chaque mesure.
+  const minuteOf = (p) => p.t.getUTCHours() * 60 + p.t.getUTCMinutes();
+  const stamp = layout.stamp
+    ?? (points.length > 1 && minuteOf(points[0]) === 0 && minuteOf(points.at(-1)) === 1440 - step ? 'start' : 'end');
+  const shift = stamp === 'start' ? step * MINUTE : 0;
+  const unit = layout.unit ?? 'W';
+  const factor = (unit.startsWith('k') ? 1000 : 1) * (unit.endsWith('h') ? 60 / step : 1);
+  // Arrondi au millième de watt : 0,412 × 1000 ne doit pas donner 411,99999.
+  points = points.map((p) => ({ t: new Date(p.t.getTime() + shift), v: Math.round(p.v * factor * 1000) / 1000 }));
+  return { points, step, unit, stamp, empty };
+}
+
+/**
+ * Choisit le tableau à importer (la feuille de courbe de charge d'un classeur).
+ * @returns {{ rows: string[][], guess: object, result: object }}
+ */
+export function analyzeTables(tables) {
+  let best = null;
+  let failure = null;
+  for (const { rows } of tables) {
+    try {
+      const guess = guessLayout(rows);
+      const result = extractPoints(rows, guess);
+      if (!best || result.points.length > best.result.points.length) best = { rows, guess, result };
+    } catch (err) {
+      if (!(err instanceof ImportError)) throw err;
+      // « Totaux journaliers » renseigne mieux que « aucune mesure », venu d'une feuille de présentation.
+      if (!failure || failure.message === NOTHING) failure = err;
+    }
+  }
+  if (!best) throw failure ?? new ImportError(NOTHING);
+  return best;
+}
+
+/** Mesures d'un texte CSV, sans confirmation. */
+export const importText = (text) => analyzeTables([{ name: '', rows: parseDelimited(text) }]).result.points;
+
+/** « 1 440 mesures, pas de 30 min, kW convertis en W » */
+export function describeResult({ points, step, unit, stamp, empty }) {
+  const n = (x) => x.toLocaleString('fr-FR');
+  return [
+    `${n(points.length)} mesure${points.length > 1 ? 's' : ''}`,
+    `pas de ${n(Math.round(step))} min`,
+    unit === 'W' ? 'valeurs en W' : `${unit} convertis en W`,
+    stamp === 'start' ? 'heures de début recalées sur la fin de mesure' : '',
+    empty ? `${n(empty)} ligne${empty > 1 ? 's' : ''} sans valeur ignorée${empty > 1 ? 's' : ''}` : '',
+  ].filter(Boolean).join(', ');
+}
