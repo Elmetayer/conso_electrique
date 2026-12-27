@@ -16,7 +16,7 @@ l'absence d'en-têtes CORS, tout en restant « bon citoyen » vis-à-vis du serv
 Il sert le déséquilibre du système publié par RTE sur ENTSO-E, avec le prix de règlement
 des écarts (GET /api/desequilibre?debut=&fin=, voir reseau.py), avec le même cache mensuel, et sa dernière valeur
 (GET /api/desequilibre/dernier, pour l'écran AMOLED de home-center) avec un cache de
-DESEQUILIBRE_CACHE_MIN minutes, ainsi que l'intensité carbone du jour lue dans éCO2mix
+DESEQUILIBRE_CACHE_MIN minutes (passé ce délai, elle est renvoyée aussitôt puis rafraîchie en arrière-plan), ainsi que l'intensité carbone du jour lue dans éCO2mix
 (GET /api/co2/aujourdhui, voir co2.py) avec un cache de CO2_CACHE_MIN minutes. Ces deux routes sont
 les seules ouvertes aux appels sans en-tête Origin (objets connectés) : elles ne servent que des données publiques. Il sert aussi les prix day-ahead France (GET /api/prix_day_ahead?debut=&fin=),
 lus sur la plateforme ENTSO-E avec le token ENTSOE_TOKEN (voir marche.py) :
@@ -61,6 +61,7 @@ ENTSOE_TOKEN = os.environ.get("ENTSOE_TOKEN", "")
 MARKET_RATE_LIMIT = int(os.environ.get("MARKET_RATE_LIMIT", "60"))  # mois récupérés auprès d'ENTSO-E par heure et par IP
 MARKET_MAX_MONTHS = 37
 LIVE_MINUTES = float(os.environ.get("DESEQUILIBRE_CACHE_MIN", "10"))  # cache de /api/desequilibre/dernier
+STALE_MAX_HOURS = 24  # au-delà, la dernière valeur connue n'est plus servie
 CO2_MINUTES = float(os.environ.get("CO2_CACHE_MIN", "15"))  # cache de /api/co2/aujourdhui
 OPEN_PATHS = {"/api/desequilibre/dernier", "/api/co2/aujourdhui"}  # routes ouvertes aux objets connectés (sans Origin)
 PATH_RE = re.compile(r"^/api/([a-z_]+)$")
@@ -72,6 +73,7 @@ _prices: dict[str, tuple[float, list]] = {}  # mois 'AAAA-MM' -> (horodatage, po
 _imbalance: dict[str, tuple[float, list]] = {}  # idem pour le déséquilibre (ENTSO-E)
 _live: dict[str, tuple[float, list]] = {}  # "recent" -> (horodatage, points des dernières heures) ; "co2" -> quarts d'heure du jour
 _lock = threading.Lock()
+_refresh_lock = threading.Lock()  # tenu pendant le téléchargement du dernier déséquilibre : jamais deux en parallèle
 
 
 def cache_key(api_type: str, query: str, auth: str) -> str:
@@ -197,20 +199,59 @@ def get_imbalance(debut: date, fin: date, client: str, now: float | None = None)
     return get_monthly(_imbalance, reseau.fetch_month, "reseau:", debut, fin, client, now)
 
 
-def get_latest_imbalance(client: str, now: float | None = None) -> tuple[list | None, str, list]:
-    """Dernier point [heure de Paris, MW, prix d'écart] du déséquilibre, rafraîchi au plus toutes les LIVE_MINUTES,
-    et moyennes horaires (MW) du jour, heure de Paris, None pour les heures sans donnée."""
-    now = now or time.time()
+def _refresh_imbalance(now: float) -> list:
+    """Télécharge les dernières heures et les garde. À appeler en tenant _refresh_lock."""
+    points = reseau.fetch_recent()
     with _lock:
-        hit = _live.get("recent")
-    if hit and now - hit[0] < LIVE_MINUTES * 60:
-        points, origin = hit[1], "HIT"
-    else:
-        if not allow_request("reseau:" + client, now, MARKET_RATE_LIMIT):
-            raise marche.MarketError(429, "Limite de requêtes atteinte, réessayez plus tard")
-        points, origin = reseau.fetch_recent(), "MISS"
+        old = _live.get("recent")
+        if not points and old and old[1] and now - old[0] < STALE_MAX_HOURS * 3600:
+            return old[1]  # une réponse vide n'efface pas la dernière valeur connue
+        _live["recent"] = (now, points)
+        return points
+
+
+def _refresh_in_background(now: float) -> None:
+    try:
+        _refresh_imbalance(now)
+    except Exception:  # ENTSO-E indisponible : on garde la dernière valeur, le prochain appel réessaiera
+        pass
+    finally:
+        _refresh_lock.release()
+
+
+def get_latest_imbalance(client: str, now: float | None = None) -> tuple[list | None, str, list]:
+    """Dernier point [heure de Paris, MW, prix d'écart] du déséquilibre, et moyennes horaires (MW) du jour,
+    heure de Paris, None pour les heures sans donnée.
+
+    ENTSO-E met souvent plus de 20 s à répondre, plus que les écrans n'attendent. Au-delà de LIVE_MINUTES, la valeur
+    connue est donc renvoyée tout de suite (STALE) et rafraîchie en arrière-plan, un seul téléchargement à la fois.
+    L'appel n'attend ENTSO-E que s'il n'y a rien en mémoire, ou rien depuis STALE_MAX_HOURS."""
+    now = now or time.time()
+
+    def cached(max_age: float) -> list | None:
         with _lock:
-            _live["recent"] = (now, points)
+            hit = _live.get("recent")
+        return hit[1] if hit and now - hit[0] < max_age else None
+
+    points, origin = cached(LIVE_MINUTES * 60), "HIT"
+    if points is None:
+        points, origin = cached(STALE_MAX_HOURS * 3600), "STALE"
+        if points and _refresh_lock.acquire(blocking=False):
+            started = False
+            try:
+                if allow_request("reseau:" + client, now, MARKET_RATE_LIMIT):
+                    threading.Thread(target=_refresh_in_background, args=(now,), daemon=True).start()
+                    started = True  # le fil d'exécution rendra le verrou
+            finally:
+                if not started:
+                    _refresh_lock.release()
+    if not points and origin == "STALE":  # rien d'utilisable en mémoire
+        with _refresh_lock:  # un autre appel a pu faire le travail pendant l'attente
+            points, origin = cached(LIVE_MINUTES * 60), "HIT"
+            if points is None:
+                if not allow_request("reseau:" + client, now, MARKET_RATE_LIMIT):
+                    raise marche.MarketError(429, "Limite de requêtes atteinte, réessayez plus tard")
+                points, origin = _refresh_imbalance(now), "MISS"
     return (points[-1] if points else None), origin, hourly_today(points, now)
 
 

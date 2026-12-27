@@ -3,6 +3,7 @@
 import io
 import json
 import threading
+import time
 import zipfile
 from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer
@@ -157,6 +158,85 @@ def test_dernier_sans_origin_et_cache(server):
     assert calls == ["recent"]
     assert get(base, "/api/desequilibre/dernier", {"Origin": "https://evil.example"})[0] == 403
     assert get(base, "/api/desequilibre?debut=2026-11-01&fin=2026-11-02")[0] == 403  # les autres routes restent fermées
+
+
+OLD, NEW = [["2026-12-13T14:00", -850.5, 190.0]], [["2026-12-13T14:15", 300.0, 50.0]]
+T0 = 1_797_000_000.0
+
+
+def wait_refresh():
+    assert main._refresh_lock.acquire(timeout=5)  # rendu à la fin du rafraîchissement
+    main._refresh_lock.release()
+
+
+@pytest.fixture()
+def live():
+    main._live.clear()
+    main._hits.clear()
+    main._live["recent"] = (T0, OLD)
+    yield
+    wait_refresh()
+    main._live.clear()
+    main._hits.clear()
+
+
+def test_dernier_perime_repond_sans_attendre(live, monkeypatch):
+    gate, calls = threading.Event(), []
+    monkeypatch.setattr(reseau, "fetch_recent", lambda: calls.append(1) or gate.wait(5) and NEW)
+    now = T0 + 20 * 60
+    try:
+        t = time.monotonic()
+        answers = [main.get_latest_imbalance("ip", now)[:2] for _ in range(3)]
+        assert time.monotonic() - t < 1  # ENTSO-E n'a pas encore répondu
+        assert answers == [(OLD[0], "STALE")] * 3
+    finally:
+        gate.set()
+    wait_refresh()
+    assert calls == [1]  # un seul téléchargement pour les trois appels
+    assert main.get_latest_imbalance("ip", now)[:2] == (NEW[0], "HIT")
+
+
+@pytest.mark.parametrize("panne", [marche.MarketError(502, "panne"), ValueError("réponse illisible"), None])
+def test_dernier_garde_la_valeur_si_entsoe_echoue(live, monkeypatch, panne):
+    calls = []
+
+    def fetch():
+        calls.append(1)
+        if panne:
+            raise panne
+        return []  # réponse vide
+
+    monkeypatch.setattr(reseau, "fetch_recent", fetch)
+    for n in (1, 2):  # le verrou est rendu : l'appel suivant réessaie
+        assert main.get_latest_imbalance("ip", T0 + 1200)[:2] == (OLD[0], "STALE")
+        wait_refresh()
+        assert len(calls) == n
+
+
+def test_dernier_perime_sans_quota_repond_quand_meme(live, monkeypatch):
+    calls = []
+    monkeypatch.setattr(reseau, "fetch_recent", lambda: calls.append(1) or NEW)
+    monkeypatch.setattr(main, "MARKET_RATE_LIMIT", 0)
+    assert main.get_latest_imbalance("ip", T0 + 1200)[:2] == (OLD[0], "STALE")
+    wait_refresh()
+    assert calls == []
+
+
+def test_dernier_trop_ancien_attend_entsoe(live, monkeypatch):
+    monkeypatch.setattr(reseau, "fetch_recent", lambda: NEW)
+    assert main.get_latest_imbalance("ip", T0 + 25 * 3600)[:2] == (NEW[0], "MISS")
+
+
+def test_dernier_a_froid_un_seul_telechargement(live, monkeypatch):
+    main._live.clear()
+    calls, answers = [], []
+    monkeypatch.setattr(reseau, "fetch_recent", lambda: calls.append(1) or time.sleep(0.2) or NEW)
+    threads = [threading.Thread(target=lambda: answers.append(main.get_latest_imbalance("ip", T0)[:2])) for _ in range(3)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join(5)
+    assert calls == [1] and sorted(o for _, o in answers) == ["HIT", "HIT", "MISS"]
 
 
 def test_moyennes_horaires_du_jour():
