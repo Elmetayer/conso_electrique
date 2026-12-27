@@ -1,10 +1,11 @@
 // Import d'un fichier de consommation (fonctions pures, testées dans import.test.js).
 //
-// 1. readTables : fichier -> tableaux de textes (CSV quel que soit le séparateur ou l'encodage, .xlsx, .zip) ;
+// 1. readFiles : fichier -> tableaux de textes (CSV quel que soit le séparateur ou l'encodage, .xlsx, .zip) ;
 // 2. guessLayout : repère la ligne d'en-tête, les colonnes de date et de valeur, l'unité ;
 //    ce qui n'est pas certain est listé dans `doubts`, et l'interface demande confirmation (import-form.js) ;
 // 3. extractPoints : applique ces choix et rend des puissances moyennes en W, datées de la FIN de
-//    l'intervalle, comme le reste de l'application l'attend (voir data.js).
+//    l'intervalle, comme le reste de l'application l'attend (voir data.js) ;
+// 4. groupEntries et mergeGroups : plusieurs fichiers, lus de la même façon s'ils ont les mêmes colonnes.
 import { stepMinutes } from './data.js';
 
 export const UNITS = ['W', 'kW', 'Wh', 'kWh'];
@@ -65,8 +66,11 @@ export function parseDelimited(text) {
 
 const startsWith = (bytes, ...sig) => sig.every((b, i) => bytes[i] === b);
 
-/** Fichier -> tableaux de textes : un par feuille de classeur, un seul pour un CSV. */
-export async function readTables(bytes, name = '', nested = false) {
+/**
+ * Fichier -> [{ name, tables }], un tableau par feuille de classeur, un seul pour un CSV.
+ * Une archive .zip donne un élément par fichier CSV ou Excel qu'elle contient.
+ */
+export async function readFiles(bytes, name = '', nested = false) {
   if (!bytes.length) throw new ImportError('Ce fichier est vide.');
   if (startsWith(bytes, 0x50, 0x4b)) {
     const { openZip } = await import('./xlsx.js');
@@ -76,18 +80,18 @@ export async function readTables(bytes, name = '', nested = false) {
     } catch {
       throw new ImportError('Ce fichier Excel ou ZIP est illisible. Téléchargez-le à nouveau.');
     }
-    if (content.tables) return content.tables;
+    if (content.tables) return [{ name, tables: content.tables }];
     const files = content.files.filter((f) => /\.(csv|txt|tsv|xlsx)$/i.test(f.name));
     if (nested || !files.length) throw new ImportError('Cette archive ZIP ne contient aucun fichier CSV ou Excel.');
-    const tables = [];
-    for (const f of files) tables.push(...await readTables(f.bytes, f.name, true));
-    return tables;
+    const read = [];
+    for (const f of files) read.push(...await readFiles(f.bytes, f.name.split('/').pop(), true));
+    return read;
   }
   if (startsWith(bytes, 0xd0, 0xcf, 0x11, 0xe0)) {
     throw new ImportError("Ce fichier est à l'ancien format Excel (.xls) ou protégé par mot de passe. Enregistrez-le en .xlsx ou en CSV, puis réessayez.");
   }
   if (startsWith(bytes, 0x25, 0x50, 0x44, 0x46)) throw new ImportError('Les fichiers PDF ne peuvent pas être importés. Choisissez un export CSV ou Excel.');
-  return [{ name, rows: parseDelimited(decodeText(bytes)) }];
+  return [{ name, tables: [{ name, rows: parseDelimited(decodeText(bytes)) }] }];
 }
 
 // ---------- Dates et nombres ----------
@@ -429,14 +433,106 @@ export function analyzeTables(tables) {
 /** Mesures d'un texte CSV, sans confirmation. */
 export const importText = (text) => analyzeTables([{ name: '', rows: parseDelimited(text) }]).result.points;
 
-/** « 1 440 mesures, pas de 30 min, kW convertis en W » */
-export function describeResult({ points, step, unit, stamp, empty }) {
+// ---------- 4. Plusieurs fichiers ----------
+
+/**
+ * Réunit les fichiers qui ont les mêmes colonnes, pour ne poser chaque question qu'une fois. Un fichier douteux
+ * (semaine d'absence sous 50 W, unité absente…) est lu comme ceux de son groupe qui ne le sont pas.
+ * @param {{ name: string, rows: string[][], guess: object, result: object }[]} entries
+ * @returns {{ entries: object[], columns: object[], doubts: string[], layout: object }[]}
+ */
+export function groupEntries(entries) {
+  const groups = new Map();
+  for (const e of entries) {
+    const key = e.guess.columns.map((c) => c.name || c.label).join('|');
+    if (groups.has(key)) groups.get(key).push(e);
+    else groups.set(key, [e]);
+  }
+  return [...groups.values()].map((list) => {
+    const model = list.find((e) => !e.guess.doubts.length) ?? list[0];
+    const { layout, doubts, columns } = model.guess;
+    // Une journée incomplète ne permet pas de voir que les heures sont celles du début : les autres fichiers le disent.
+    const stamp = layout.stamp ?? (list.some((e) => e.result.stamp === 'start') ? 'start' : 'end');
+    return { entries: list, columns, doubts, layout: { ...layout, stamp } };
+  });
+}
+
+/** Découpe chaque mesure en mesures plus courtes de même puissance : l'énergie ne change pas. */
+function refine(points, from, to) {
+  const n = from / to;
+  return points.flatMap((p) => Array.from({ length: n }, (_, i) => ({ t: new Date(p.t.getTime() - (n - 1 - i) * to * MINUTE), v: p.v })));
+}
+
+/**
+ * Lit les fichiers de chaque groupe et les met bout à bout, au pas le plus fin.
+ * Une mesure déjà donnée par un autre fichier n'est comptée qu'une fois.
+ * @returns {{ result: object, names: string[], failures: { name: string, message: string }[] }}
+ */
+export function mergeGroups(groups) {
+  const failures = [];
+  const read = [];
+  for (const { entries, layout } of groups) {
+    for (const { name, rows, guess } of entries) {
+      try {
+        read.push({ name, ...extractPoints(rows, guess, layout) });
+      } catch (err) {
+        if (!(err instanceof ImportError)) throw err;
+        failures.push({ name, message: err.message });
+      }
+    }
+  }
+  if (!read.length) throw new ImportError(failures[0]?.message ?? NOTHING);
+
+  read.sort((a, b) => a.step - b.step); // au même instant, la mesure la plus fine l'emporte
+  const { step } = read[0];
+  const seen = new Map(); // instant -> { v, step, name }
+  const kept = [];
+  let points = [];
+  let duplicates = 0;
+  for (const file of read) {
+    if (file.step % step) {
+      failures.push({ name: file.name, message: `Son pas de ${file.step} min ne se combine pas avec celui de ${step} min des autres fichiers.` });
+      continue;
+    }
+    const all = file.step === step ? file.points : refine(file.points, file.step, step);
+    // Deux exports du même compteur donnent les mêmes valeurs, à l'arrondi des kW près.
+    const clash = all.map((p) => [p, seen.get(+p.t)])
+      .filter(([p, o]) => o && o.step === file.step && Math.abs(o.v - p.v) > Math.max(10, 0.02 * o.v));
+    if (clash.length > Math.max(2, all.length * 0.05)) {
+      failures.push({ name: file.name, message: `Ses valeurs diffèrent de celles de « ${clash[0][1].name} » aux mêmes dates : il vient sans doute d'un autre compteur.` });
+      continue;
+    }
+    const fresh = all.filter((p) => !seen.has(+p.t));
+    duplicates += all.length - fresh.length;
+    for (const p of fresh) seen.set(+p.t, { v: p.v, step: file.step, name: file.name });
+    points = points.concat(fresh);
+    kept.push(file);
+  }
+  const same = (key) => (kept.every((f) => f[key] === kept[0][key]) ? kept[0][key] : null);
+  return {
+    names: kept.map((f) => f.name),
+    failures,
+    result: {
+      points: points.sort((a, b) => a.t - b.t),
+      step,
+      unit: same('unit'),
+      stamp: kept.some((f) => f.stamp === 'start') ? 'start' : 'end',
+      empty: kept.reduce((n, f) => n + f.empty, 0),
+      duplicates,
+    },
+  };
+}
+
+/** « 1 440 mesures, pas de 30 min, kW convertis en W » (unit null = unités différentes selon les fichiers) */
+export function describeResult({ points, step, unit, stamp, empty, duplicates = 0 }) {
   const n = (x) => x.toLocaleString('fr-FR');
+  const s = (x) => (x > 1 ? 's' : '');
   return [
-    `${n(points.length)} mesure${points.length > 1 ? 's' : ''}`,
+    `${n(points.length)} mesure${s(points.length)}`,
     `pas de ${n(Math.round(step))} min`,
-    unit === 'W' ? 'valeurs en W' : `${unit} convertis en W`,
+    unit === 'W' ? 'valeurs en W' : unit ? `${unit} convertis en W` : 'unités converties en W',
     stamp === 'start' ? 'heures de début recalées sur la fin de mesure' : '',
-    empty ? `${n(empty)} ligne${empty > 1 ? 's' : ''} sans valeur ignorée${empty > 1 ? 's' : ''}` : '',
+    empty ? `${n(empty)} ligne${s(empty)} sans valeur ignorée${s(empty)}` : '',
+    duplicates ? `${n(duplicates)} mesure${s(duplicates)} en double ignorée${s(duplicates)}` : '',
   ].filter(Boolean).join(', ');
 }

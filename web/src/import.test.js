@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { analyzeTables, decodeText, describeResult, extractPoints, importText, parseDelimited, readNumber, readTables, readWhen } from './import.js';
+import { analyzeTables, decodeText, describeResult, extractPoints, groupEntries, importText, mergeGroups, parseDelimited, readFiles, readNumber, readWhen } from './import.js';
 import { dateFormat, serialToText } from './xlsx.js';
 
 const analyze = (text) => analyzeTables([{ name: '', rows: parseDelimited(text) }]);
@@ -92,10 +92,10 @@ describe('doutes et refus', () => {
     expect(() => importText(`PRM;Horodate;Valeur\n${two.join('\n')}`)).toThrow(/plusieurs séries/);
   });
   it('refuse les fichiers illisibles', async () => {
-    await expect(readTables(Uint8Array.from([]))).rejects.toThrow(/vide/);
-    await expect(readTables(Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0]))).rejects.toThrow(/ancien format/);
-    await expect(readTables(strToU8('PK\x03\x04abîmé'))).rejects.toThrow(/illisible/);
-    await expect(readTables(zipSync({ 'photo.png': strToU8('x') }))).rejects.toThrow(/aucun fichier/);
+    await expect(readFiles(Uint8Array.from([]))).rejects.toThrow(/vide/);
+    await expect(readFiles(Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0]))).rejects.toThrow(/ancien format/);
+    await expect(readFiles(strToU8('PK\x03\x04abîmé'))).rejects.toThrow(/illisible/);
+    await expect(readFiles(zipSync({ 'photo.png': strToU8('x') }))).rejects.toThrow(/aucun fichier/);
   });
 });
 
@@ -109,7 +109,7 @@ describe('Excel et ZIP', () => {
     'xl/worksheets/sheet1.xml': sheet('<row r="1"><c r="A1" t="inlineStr"><is><t>Date</t></is></c><c r="B1" t="str"><v>Valeur (en kWh)</v></c></row><row r="2"><c r="A2" s="2"><v>45979</v></c><c r="B2"><v>12.3</v></c></row><row r="3"><c r="A3" s="2"><v>45980</v></c><c r="B3"><v>9</v></c></row>'),
     'xl/worksheets/sheet2.xml': sheet('<row r="1" spans="3:5"/><row r="16"><c r="C16" t="s"><v>0</v></c><c r="D16" s="1"/><c r="E16" t="s"><v>1</v></c></row><row r="17"><c r="C17" s="1"><v>45979</v></c><c r="E17"><v>0.412</v></c></row><row r="18"><c r="C18" s="1"><v>45979.020833333336</v></c><c r="E18"><v>0.512</v></c></row>'),
   });
-  const points = async (bytes) => analyzeTables(await readTables(bytes)).result.points.map((p) => [p.t.toISOString().slice(0, 16), p.v]);
+  const points = async (bytes) => analyzeTables((await readFiles(bytes))[0].tables).result.points.map((p) => [p.t.toISOString().slice(0, 16), p.v]);
 
   it('choisit la feuille horaire du classeur', async () => {
     expect(await points(workbook)).toEqual(EXPECTED.slice(0, 2));
@@ -124,5 +124,50 @@ describe('Excel et ZIP', () => {
     expect(dateFormat(165, '[Red]0.00')).toBeNull();
     expect(dateFormat(165, '[$-40C]dd/mm/yyyy')).toEqual({ date: true, time: false });
     expect(serialToText(0.5, { date: false, time: true })).toBe('12:00:00');
+  });
+});
+
+describe('plusieurs fichiers', () => {
+  const entry = (name, text) => ({ name, ...analyze(text) });
+  const merge = (...entries) => mergeGroups(groupEntries(entries));
+  const file = (day, values, { title = 'Horodate;Valeur (W)', step = 30 } = {}) => `${title}\n${values
+    .map((v, i) => { const m = (i + 1) * step; return `${day}/11/2025 ${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')};${v}`; }).join('\n')}`;
+
+  it('met les périodes bout à bout, dans le désordre, sans compter deux fois une mesure', () => {
+    const { result, names, failures } = merge(
+      entry('b', file('19', [300, 400])), entry('a', file('18', [100, 200])), entry('a bis', file('18', [100, 200, 250])));
+    expect(result.points.map((p) => p.v)).toEqual([100, 200, 250, 300, 400]);
+    expect(result.duplicates).toBe(2);
+    expect(names).toHaveLength(3);
+    expect(failures).toEqual([]);
+  });
+  it("réunit des formats et des unités différents", () => {
+    const { result } = merge(entry('w', file('18', [100, 200])), entry('kw', 'Date;Puissance (kW)\n19/11/2025 00:30;0,3\n19/11/2025 01:00;0,4'));
+    expect(result.points.map((p) => p.v)).toEqual([100, 200, 300, 400]);
+    expect(describeResult(result)).toContain('unités converties en W');
+  });
+  it('ramène un pas de 60 min à 30 min sans changer l\'énergie', () => {
+    const { result } = merge(entry('60', file('18', [100, 200], { step: 60 })), entry('30', file('19', [300, 400])));
+    expect(result.step).toBe(30);
+    expect(result.points.map((p) => [p.t.toISOString().slice(8, 16), p.v])).toEqual(
+      [['18T00:30', 100], ['18T01:00', 100], ['18T01:30', 200], ['18T02:00', 200], ['19T00:30', 300], ['19T01:00', 400]]);
+  });
+  it('écarte un fichier d\'un autre compteur, et le dit', () => {
+    const { result, names, failures } = merge(entry('a', file('18', [100, 200, 300, 400])), entry('b', file('18', [900, 800, 700, 600])));
+    expect(names).toEqual(['a']);
+    expect(result.points).toHaveLength(4);
+    expect(failures[0]).toMatchObject({ name: 'b', message: expect.stringMatching(/« a ».*autre compteur/) });
+  });
+  it('lit un fichier douteux comme ceux qui ont les mêmes colonnes', () => {
+    const title = 'Horodate;Valeur';
+    const groups = groupEntries([entry('absence', file('18', [20, 30], { title })), entry('normal', file('19', [300, 400], { title }))]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toMatchObject({ doubts: [], layout: { unit: 'W' } });
+  });
+  it('lit chaque fichier d\'une archive ZIP', async () => {
+    const zip = zipSync({ 'export/s1.csv': strToU8(file('18', [100, 200])), 'export/s2.csv': strToU8(file('19', [300, 400])) });
+    const files = await readFiles(zip, 'export.zip');
+    expect(files.map((f) => f.name)).toEqual(['s1.csv', 's2.csv']);
+    expect(mergeGroups(groupEntries(files.map((f) => ({ name: f.name, ...analyzeTables(f.tables) })))).result.points).toHaveLength(4);
   });
 });
