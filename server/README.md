@@ -23,7 +23,10 @@ Variables d'environnement : `ALLOWED_ORIGINS`, `PRM_DAILY_LIMIT` (3), `IP_DAILY_
 `{"heure":"2026-12-13T14:00","mw":-850.5,"prix_ecart":190.0,"age_min":32,"heures":[…24 valeurs…],…}` (MW, négatif = déficit ;
 `heures` = moyennes horaires du jour, heure de Paris, `null` si pas de donnée). Elle sert l'écran AMOLED de home-center, qui
 l'interroge toutes les 15 minutes. Le relais ne redemande les dernières 24 heures à ENTSO-E qu'au plus
-toutes les `DESEQUILIBRE_CACHE_MIN` minutes, quel que soit le nombre d'écrans.
+toutes les `DESEQUILIBRE_CACHE_MIN` minutes, quel que soit le nombre d'écrans. Passé ce délai, il renvoie aussitôt la
+dernière valeur connue (en-tête `X-OptiWatt-Cache: STALE`) et la rafraîchit en arrière-plan : ENTSO-E met souvent plus de
+20 s à répondre. La valeur peut donc dater de l'appel précédent (24 h au plus) : le client doit lire `age_min`.
+Seul le premier appel après un redémarrage attend ENTSO-E.
 
 `GET /api/co2/aujourdhui` renvoie l'intensité carbone de l'électricité en France (`co2.py`), lue dans
 éCO2mix temps réel de RTE (ODRE, jeu `eco2mix-national-tr`, champ `taux_co2`, sans clé), par exemple
