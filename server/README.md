@@ -17,13 +17,22 @@ python -m pytest               # tests
 Variables d'environnement : `ALLOWED_ORIGINS`, `PRM_DAILY_LIMIT` (3), `IP_DAILY_LIMIT` (12), `GLOBAL_DAILY_LIMIT` (100),
 `STATE_DIR` (dossier des compteurs du jour ; par défaut le volume Railway, s'il existe), `MIN_INTERVAL` (2 s), `BLOCK_PAUSE_HOURS` (24), `CACHE_DAYS` (7), `RETRY_HOURS` (4), `CACHE_MAX_ENTRIES` (1000),
 `ENTSOE_TOKEN` (token API ENTSO-E, active les prix de gros et `/api/desequilibre`),
-`MARKET_RATE_LIMIT` (60 mois/h/IP), `DESEQUILIBRE_CACHE_MIN` (10), `PORT` (fourni par Railway).
+`MARKET_RATE_LIMIT` (60 mois/h/IP), `DESEQUILIBRE_CACHE_MIN` (10), `CO2_CACHE_MIN` (15), `PORT` (fourni par Railway).
 
 `GET /api/desequilibre/dernier` renvoie la dernière valeur publiée par RTE, par exemple
-`{"heure":"2026-12-13T14:00","mw":-850.5,"prix_ecart":190.0,"age_min":32,…}` (MW, négatif = déficit). C'est la seule
-route ouverte aux appels sans en-tête `Origin` : elle sert l'écran AMOLED de home-center, qui
+`{"heure":"2026-12-13T14:00","mw":-850.5,"prix_ecart":190.0,"age_min":32,"heures":[…24 valeurs…],…}` (MW, négatif = déficit ;
+`heures` = moyennes horaires du jour, heure de Paris, `null` si pas de donnée). Elle sert l'écran AMOLED de home-center, qui
 l'interroge toutes les 15 minutes. Le relais ne redemande les dernières 24 heures à ENTSO-E qu'au plus
 toutes les `DESEQUILIBRE_CACHE_MIN` minutes, quel que soit le nombre d'écrans.
+
+`GET /api/co2/aujourdhui` renvoie l'intensité carbone de l'électricité en France (`co2.py`), lue dans
+éCO2mix temps réel de RTE (ODRE, jeu `eco2mix-national-tr`, champ `taux_co2`, sans clé), par exemple
+`{"heure":"2026-12-27T11:15","g":15,"age_min":5,"heures":[16,17,…,null],"unite":"gCO2eq/kWh",…}` :
+dernière valeur au pas de 15 min et moyennes horaires du jour. RTE ne publie pas de prévision, les heures à venir
+valent `null`. L'ODRE n'est interrogé qu'au plus toutes les `CO2_CACHE_MIN` minutes (quota de 50 000 appels par mois).
+
+`/api/desequilibre/dernier` et `/api/co2/aujourdhui` sont les seules routes ouvertes aux appels sans en-tête `Origin`
+(objets connectés) : elles ne servent que des données publiques.
 
 Déploiement Railway : New Project → Deploy from GitHub repo → `conso_electrique`,
 puis Settings → Root Directory = `server`, et Networking → Generate Domain.
