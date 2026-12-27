@@ -5,7 +5,7 @@ Visualisez la consommation de votre compteur Linky sous forme de heatmaps (jour 
 **Application :** https://elmetayer.github.io/conso_electrique/ · **Documentation :** [docs.html](https://elmetayer.github.io/conso_electrique/docs.html)
 
 - **Ma consommation** : courbe de charge des 1 à 30 derniers jours via [conso.boris.sh](https://conso.boris.sh) (PRM + token).
-- **Import d'un fichier Enedis** : CSV de l'espace client, vue « par mois » ou « long », sans limite de durée.
+- **Import d'un ou plusieurs fichiers** : CSV ou Excel (Enedis, fournisseur…), colonnes et unité reconnues automatiquement, vue « par mois » ou « long », sans limite de durée.
 - **Comparer deux PRM** : consommation d'un second compteur (API ou fichier) face au premier, en heatmaps côte à côte, en heatmap d'écart ou en profil journalier.
 - **CO₂** : un bouton sur la carte convertit la consommation en grammes de CO₂, selon l'intensité de la production française à chaque créneau (RTE éco2mix, lu directement sur ODRÉ).
 - Pas de temps d'1 heure ou de 30 minutes (le plus fin, une case par mesure Linky), indicateurs (énergie, pic), plafond de puissance souscrite, export PNG / SVG / CSV, données d'exemple (`?demo`).
@@ -27,7 +27,7 @@ Navigateur ──► GitHub Pages (web/, site statique)
 
 **Pourquoi un relais ?** conso.boris.sh n'envoie pas d'en-têtes CORS : un navigateur ne peut pas l'appeler depuis github.io. Le relais fait l'appel côté serveur et ajoute ces en-têtes. Un premier essai avec un Cloudflare Worker a été abandonné : conso.boris.sh bloque les IP partagées de Cloudflare. L'IP sortante de Railway, elle, est acceptée.
 
-L'import CSV n'utilise pas le relais : il est traité entièrement dans le navigateur.
+L'import de fichier n'utilise pas le relais : il est traité entièrement dans le navigateur.
 
 ## Le relais : règles d'appel à conso.boris.sh
 

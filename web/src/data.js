@@ -27,30 +27,6 @@ export function parseNumber(raw) {
 }
 
 /**
- * Lit un export CSV Enedis (espace client) : quelques lignes d'en-tête puis
- * une ligne "Horodate;Valeur" suivie des mesures. Séparateur ; ou ,.
- * Retourne [{ t: Date, v: number }] trié.
- */
-export function parseEnedisCsv(text) {
-  const lines = String(text).replace(/^﻿/, '').split(/\r?\n/);
-  const sep = (lines.find((l) => l.includes(';')) ? ';' : ',');
-  let start = lines.findIndex((l) => /^"?horodate"?$/i.test(l.split(sep)[0].trim()));
-  start = start === -1 ? 0 : start + 1;
-  const points = [];
-  for (let i = start; i < lines.length; i++) {
-    const cells = lines[i].split(sep);
-    if (cells.length < 2) continue;
-    const t = parseTimestamp(cells[0]);
-    const v = parseNumber(cells[1]);
-    if (t && Number.isFinite(v)) points.push({ t, v });
-  }
-  if (!points.length) {
-    throw new Error("Aucune mesure reconnue. Le fichier doit contenir une colonne « Horodate » et une colonne « Valeur ».");
-  }
-  return points.sort((a, b) => a.t - b.t);
-}
-
-/**
  * Lit la réponse de l'API conso.boris.sh (format 2026 : grandeur[0].points[{d, v}]).
  * Accepte aussi l'ancien format (interval_reading[{date, value}]) par robustesse.
  */

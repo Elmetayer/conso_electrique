@@ -1,9 +1,10 @@
 import './style.css';
-import { aggregate, apiRange, isoDay, marginals, mergePoints, parseEnedisCsv, stepMinutes, summarize, toCsv } from './data.js';
+import { aggregate, apiRange, isoDay, marginals, mergePoints, stepMinutes, summarize, toCsv } from './data.js';
 import { fetchBudget, fetchLoadCurve } from './api.js';
 import { addDays, missingChunks, pointsOf, reachableDays } from './days.js';
 import { COMPARE_COLORS, ECO_COLORS, ECO_LABELS, batteryProfileChart, compareProfileChart, batteryWeekChart, capturedChart, coverageChart, lifetimeChart, sweepChart, dailyCostChart, exportCsv, exportPng, exportSvg, fmtCo2, longHeatmap, monthHeatmap, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
 import { demoPoints } from './demo.js';
+import { bindFileImport } from './import-form.js';
 import { compareProfile, comparePoints, demoPointsB } from './compare.js';
 import { coverageFlows, explainStrategy, periodCoverage, pointsBetween } from './battery.js';
 import { attachCo2, demoCo2, fetchCo2, summarizeCo2 } from './co2.js';
@@ -782,16 +783,9 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       refreshBudget();
     }
   });
-  cForm.file.addEventListener('change', async () => {
-    const file = cForm.file.files[0];
-    if (!file) return;
-    try {
-      const points = parseEnedisCsv(await file.text());
-      setCompare(points, file.name);
-      cStatus(`${file.name} : ${points.length.toLocaleString('fr-FR')} mesures importées pour B.`, 'ok');
-    } catch (err) {
-      cStatus(err.message, 'error');
-    }
+  bindFileImport(cForm.file, {
+    onPoints: (points, name) => setCompare(points, name),
+    onStatus: cStatus,
   });
   cDemoBtn.addEventListener('click', () => {
     setCompare(demoPointsB(state.points), 'Exemple B');
@@ -1083,16 +1077,9 @@ const csvPanel = makePanel(document.getElementById('panel-csv'), {
 csvForm.cap.value = '0';
 for (const name of ['view', 'cap', 'agg', 'step']) csvForm[name].addEventListener('change', () => csvPanel.render());
 
-csvForm.file.addEventListener('change', async () => {
-  const file = csvForm.file.files[0];
-  if (!file) return;
-  try {
-    const points = parseEnedisCsv(await file.text());
-    csvPanel.setPoints(points, { label: file.name });
-    csvPanel.status(`${file.name} : ${points.length.toLocaleString('fr-FR')} mesures importées.`, 'ok');
-  } catch (err) {
-    csvPanel.status(err.message, 'error');
-  }
+bindFileImport(csvForm.file, {
+  onPoints: (points, name) => csvPanel.setPoints(points, { label: name }),
+  onStatus: (msg, kind) => csvPanel.status(msg, kind),
 });
 csvForm.querySelector('[data-demo]').addEventListener('click', () => {
   csvPanel.setPoints(demoPoints(), { demo: true, label: 'Exemple' });

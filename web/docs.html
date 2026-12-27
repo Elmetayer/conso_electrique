@@ -46,11 +46,11 @@
       <p>L'application est un site statique hébergé sur GitHub Pages. Elle s'appuie sur <a href="https://conso.boris.sh">Conso API</a> (conso.boris.sh), un service gratuit qui relaie les API officielles d'Enedis, et propose deux façons de charger des données :</p>
       <ul>
         <li><strong>Par l'API</strong> : la courbe de charge (puissance par pas de 30 min) des 1 à 30 derniers jours, avec votre PRM et votre token ;</li>
-        <li><strong>Par import d'un fichier CSV</strong> téléchargé depuis votre espace client Enedis, sans limite de durée.</li>
+        <li><strong>Par import d'un fichier CSV ou Excel</strong> téléchargé depuis votre espace client Enedis ou celui de votre fournisseur, sans limite de durée.</li>
       </ul>
       <pre><code>Navigateur (GitHub Pages) ──► Relais Python (Railway) ──► conso.boris.sh ──► Enedis
         ▲
-        └── import CSV (traité localement, rien n'est envoyé)</code></pre>
+        └── import de fichier (traité localement, rien n'est envoyé)</code></pre>
 
       <h2 id="token">2. Obtenir son token</h2>
       <ol>
@@ -75,10 +75,17 @@
       </table>
       <p>Le résultat affiche trois indicateurs (période, énergie consommée, pic de puissance) et la heatmap. Les boutons <strong>PNG</strong>, <strong>SVG</strong> et <strong>Données CSV</strong> permettent d'exporter le graphique ou les mesures brutes, au même format que l'espace client Enedis : le fichier est donc réimportable dans l'onglet « Import ».</p>
 
-      <h2 id="csv">4. Onglet « Import d'un fichier Enedis »</h2>
+      <h2 id="csv">4. Onglet « Import d'un fichier »</h2>
       <ol>
-        <li>Dans votre <a href="https://mon-compte-particulier.enedis.fr">espace client Enedis</a>, ouvrez « Suivre mes mesures », choisissez la <strong>courbe de charge</strong> et la période voulue, puis téléchargez les données au format CSV.</li>
-        <li>Importez le fichier dans OptiWatt. Le format attendu est celui d'Enedis : quelques lignes d'en-tête, puis une ligne <code>Horodate;Valeur</code> suivie des mesures (séparateur <code>;</code> ou <code>,</code>, horodatage ISO ou <code>JJ/MM/AAAA hh:mm</code>).</li>
+        <li>Dans votre <a href="https://mon-compte-particulier.enedis.fr">espace client Enedis</a>, ouvrez « Suivre mes mesures », choisissez la <strong>courbe de charge</strong> et la période voulue, puis téléchargez les données (Excel ou CSV).</li>
+        <li>Importez le fichier dans OptiWatt, tel quel : CSV, texte, Excel (<code>.xlsx</code>) ou archive <code>.zip</code>. OptiWatt repère les colonnes par leur titre et leur contenu, quel que soit leur ordre, puis affiche ce qu'il a compris : nombre de mesures, pas de temps, unité.
+          <ul>
+            <li><strong>Date et heure</strong> : dans une seule colonne ou dans deux, au format ISO, <code>JJ/MM/AAAA</code> ou date Excel. Si le fichier donne l'heure de début des mesures, elle est recalée sur l'heure de fin, comme chez Enedis. Les heures UTC (<code>Z</code>) sont converties en heure française.</li>
+            <li><strong>Consommation</strong> : en W, kW, Wh ou kWh, convertie en puissance moyenne (W).</li>
+            <li><strong>Plusieurs fichiers</strong> : sélectionnez-les ensemble (une semaine par fichier, par exemple) ou réunis dans un <code>.zip</code>. Ils sont mis bout à bout, les mesures en double ne comptent qu'une fois, et les pas de 60 et 30 minutes peuvent se mélanger. Un fichier illisible ou d'un autre compteur est écarté, avec la raison. Une nouvelle sélection remplace la précédente.</li>
+            <li><strong>En cas de doute</strong> (unité absente, plusieurs colonnes possibles), un court formulaire vous demande de choisir. Après l'import, « Corriger la lecture » permet de changer ces choix.</li>
+          </ul>
+        </li>
         <li>Choisissez la vue :
           <ul>
             <li><strong>Par mois</strong> : un petit graphique par mois (jours en abscisse, heures en ordonnée, 0 h en haut) ;</li>
@@ -119,7 +126,7 @@
       <h3 id="comparer">Comparer deux PRM</h3>
       <p>Le bloc « Comparer deux PRM », sous la carte de chaleur, compare la <strong>consommation</strong> du compteur affiché (A) à celle d'un second compteur (B) : un autre logement, une résidence secondaire… Les prix et la tension réseau ne sont pas comparés.</p>
       <ul>
-        <li><strong>Charger B</strong> : par l'API (PRM et token ; laissé vide, le token est celui de l'onglet « Ma consommation », utile si un même compte conso.boris.sh couvre les deux compteurs) ou par un fichier CSV Enedis, que A vienne de l'API ou d'un fichier : les quatre combinaisons fonctionnent. Par l'API, B est demandé sur la fin de la période de A, sur 30 jours au plus et selon les appels restants aujourd'hui pour ce PRM (21 jours le premier jour). Si A est plus long, seuls ces jours sont comparés ; pour comparer toute la période, importez le fichier Enedis de B.</li>
+        <li><strong>Charger B</strong> : par l'API (PRM et token ; laissé vide, le token est celui de l'onglet « Ma consommation », utile si un même compte conso.boris.sh couvre les deux compteurs) ou par un fichier (CSV ou Excel), que A vienne de l'API ou d'un fichier : les quatre combinaisons fonctionnent. Par l'API, B est demandé sur la fin de la période de A, sur 30 jours au plus et selon les appels restants aujourd'hui pour ce PRM (21 jours le premier jour). Si A est plus long, seuls ces jours sont comparés ; pour comparer toute la période, importez le fichier Enedis de B.</li>
         <li><strong>Même réglages que la carte</strong> : pas de temps, agrégation (moyenne ou maximum), plafond et type de graphique (long ou par mois). Seuls les créneaux présents dans les deux séries sont comparés ; les jours présents d'un seul côté sont signalés.</li>
         <li><strong>Chiffres clés</strong> : énergie de A et de B, écart B − A (en kWh et en %), et part de l'énergie consommée la nuit (créneaux de 22 h à 6 h). Les énergies sont toujours calculées sur la moyenne des mesures, même si la carte affiche le maximum.</li>
       </ul>
@@ -227,7 +234,7 @@
 
       <h2 id="confidentialite">10. Confidentialité</h2>
       <ul>
-        <li>Les graphiques sont calculés dans votre navigateur. Les fichiers CSV importés ne quittent pas votre appareil.</li>
+        <li>Les graphiques sont calculés dans votre navigateur. Les fichiers importés ne quittent pas votre appareil.</li>
         <li>Lors d'un appel à l'API, le PRM et le token transitent par le relais jusqu'à conso.boris.sh. Le relais :
           <ul>
             <li>ne journalise aucune requête et n'écrit sur disque ni PRM, ni token, ni adresse, ni mesure ;</li>
@@ -370,13 +377,13 @@ npm run build     # sortie dans web/dist</code></pre>
         <dt><strong>« Limite de 30 requêtes par heure atteinte »</strong></dt>
         <dd>Votre connexion a déclenché 30 appels réels dans l'heure (voir <a href="#relais">§ 11</a>). Patientez : chaque appel cesse de compter une heure après avoir été fait.</dd>
         <dt><strong>« Requête bloquée par le pare-feu de conso.boris.sh »</strong></dt>
-        <dd>conso.boris.sh refuse l'IP du relais. Ce n'est pas un problème de token. Il est inutile d'insister : utilisez l'import CSV, ou lancez le relais sur votre machine (§ 11, « Limite connue »).</dd>
+        <dd>conso.boris.sh refuse l'IP du relais. Ce n'est pas un problème de token. Il est inutile d'insister : utilisez l'import de fichier, ou lancez le relais sur votre machine (§ 11, « Limite connue »).</dd>
         <dt><strong>« Le relais est injoignable »</strong></dt>
         <dd>Vérifiez l'URL, ou ouvrez <code>…/healthz</code> : le service Railway est peut-être en cours de redéploiement.</dd>
         <dt><strong>« Aucune donnée sur cette période »</strong></dt>
         <dd>La collecte de la courbe de charge n'est pas activée, ou la période ne contient que la journée en cours.</dd>
-        <dt><strong>Le CSV n'est pas reconnu</strong></dt>
-        <dd>Vérifiez qu'il s'agit bien de la courbe de charge, et non des index ou des consommations journalières, et que le fichier contient une colonne « Horodate ».</dd>
+        <dt><strong>Le fichier importé n'est pas reconnu</strong></dt>
+        <dd>Vérifiez qu'il s'agit bien de la courbe de charge (une mesure toutes les 60 minutes au plus), et non des index ou des consommations journalières. L'ancien format Excel <code>.xls</code> doit être enregistré en <code>.xlsx</code> ou en CSV.</dd>
       </dl>
     </article>
   </main>

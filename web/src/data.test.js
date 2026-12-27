@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { aggregate, aggregateHourly, apiRange, marginals, mergePoints, parseApiResponse, parseEnedisCsv, parseTimestamp, splitRange, summarize, toCsv } from './data.js';
+import { aggregate, aggregateHourly, apiRange, marginals, mergePoints, parseApiResponse, parseTimestamp, splitRange, summarize, toCsv } from './data.js';
+import { importText } from './import.js';
 
 const CSV = `Identifiant PRM;Type de donnees;Date de debut;Date de fin;Grandeur physique;Grandeur metier;Etape metier;Unite;Pas en minutes
 12345678901234;Courbe de charge;01/04/2026;02/04/2026;Energie active;Consommation;Comptage Brut;W;
@@ -20,19 +21,8 @@ describe('parseTimestamp', () => {
   });
 });
 
-describe('parseEnedisCsv', () => {
-  it("ignore l'en-tête et les valeurs vides", () => {
-    const pts = parseEnedisCsv(CSV);
-    expect(pts).toHaveLength(4);
-    expect(pts[0].v).toBe(400);
-  });
-  it('rejette un fichier sans mesures', () => {
-    expect(() => parseEnedisCsv('a;b\nc;d')).toThrow(/Aucune mesure/);
-  });
-});
-
 describe('aggregateHourly', () => {
-  const pts = parseEnedisCsv(CSV);
+  const pts = importText(CSV);
   it("rattache la mesure de fin d'intervalle à l'heure de début (moyenne)", () => {
     const rows = aggregateHourly(pts, { agg: 'mean' });
     expect(rows.map((r) => [r.hour, r.value])).toEqual([[0, 500], [1, 7000]]);
@@ -49,7 +39,7 @@ describe('aggregateHourly', () => {
 });
 
 describe('aggregate au pas de 30 min', () => {
-  const pts = parseEnedisCsv(CSV);
+  const pts = importText(CSV);
   it('garde une case par mesure Linky', () => {
     const rows = aggregate(pts, { step: 30 });
     expect(rows.map((r) => [r.slot, r.hour, r.minute, r.value])).toEqual([
@@ -78,15 +68,15 @@ describe('parseApiResponse', () => {
 
 describe('summarize / toCsv / apiRange', () => {
   it("calcule l'énergie à partir du pas", () => {
-    const s = summarize(parseEnedisCsv(CSV));
+    const s = summarize(importText(CSV));
     expect(s.step).toBe(30);
     expect(s.energyKWh).toBeCloseTo((400 + 600 + 13000 + 1000) * 0.5 / 1000);
     expect(s.peakW).toBe(13000);
     expect(s.days).toBe(1);
   });
   it('produit un CSV réimportable', () => {
-    const pts = parseEnedisCsv(CSV);
-    expect(parseEnedisCsv(toCsv(pts))).toEqual(pts);
+    const pts = importText(CSV);
+    expect(importText(toCsv(pts))).toEqual(pts);
   });
   it('calcule les bornes de requête', () => {
     expect(apiRange('2026-11-22', 7)).toEqual({ dateDebut: '2026-11-15', dateFin: '2026-11-22' });
