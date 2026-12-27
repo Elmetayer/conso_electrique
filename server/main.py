@@ -16,8 +16,9 @@ l'absence d'en-têtes CORS, tout en restant « bon citoyen » vis-à-vis du serv
 Il sert le déséquilibre du système publié par RTE sur ENTSO-E, avec le prix de règlement
 des écarts (GET /api/desequilibre?debut=&fin=, voir reseau.py), avec le même cache mensuel, et sa dernière valeur
 (GET /api/desequilibre/dernier, pour l'écran AMOLED de home-center) avec un cache de
-DESEQUILIBRE_CACHE_MIN minutes. Cette route est la seule ouverte aux appels sans en-tête
-Origin (objets connectés) : elle ne sert qu'une donnée publique. Il sert aussi les prix day-ahead France (GET /api/prix_day_ahead?debut=&fin=),
+DESEQUILIBRE_CACHE_MIN minutes, ainsi que l'intensité carbone du jour lue dans éCO2mix
+(GET /api/co2/aujourdhui, voir co2.py) avec un cache de CO2_CACHE_MIN minutes. Ces deux routes sont
+les seules ouvertes aux appels sans en-tête Origin (objets connectés) : elles ne servent que des données publiques. Il sert aussi les prix day-ahead France (GET /api/prix_day_ahead?debut=&fin=),
 lus sur la plateforme ENTSO-E avec le token ENTSOE_TOKEN (voir marche.py) :
 mis en cache par mois, 30 jours pour un mois terminé, 1 heure sinon.
 
@@ -42,6 +43,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 
+import co2
 import marche
 import politique
 import reseau
@@ -59,6 +61,8 @@ ENTSOE_TOKEN = os.environ.get("ENTSOE_TOKEN", "")
 MARKET_RATE_LIMIT = int(os.environ.get("MARKET_RATE_LIMIT", "60"))  # mois récupérés auprès d'ENTSO-E par heure et par IP
 MARKET_MAX_MONTHS = 37
 LIVE_MINUTES = float(os.environ.get("DESEQUILIBRE_CACHE_MIN", "10"))  # cache de /api/desequilibre/dernier
+CO2_MINUTES = float(os.environ.get("CO2_CACHE_MIN", "15"))  # cache de /api/co2/aujourdhui
+OPEN_PATHS = {"/api/desequilibre/dernier", "/api/co2/aujourdhui"}  # routes ouvertes aux objets connectés (sans Origin)
 PATH_RE = re.compile(r"^/api/([a-z_]+)$")
 
 _cache: OrderedDict[str, tuple[float, int, bytes]] = OrderedDict()  # clé -> (expiration, statut, corps), du plus ancien au plus récent
@@ -66,7 +70,7 @@ _politique = politique.Politique(os.path.join(politique.STATE_DIR, "compteurs.js
 _hits: dict[str, list[float]] = {}
 _prices: dict[str, tuple[float, list]] = {}  # mois 'AAAA-MM' -> (horodatage, points)
 _imbalance: dict[str, tuple[float, list]] = {}  # idem pour le déséquilibre (ENTSO-E)
-_live: dict[str, tuple[float, list]] = {}  # "recent" -> (horodatage, points des dernières heures)
+_live: dict[str, tuple[float, list]] = {}  # "recent" -> (horodatage, points des dernières heures) ; "co2" -> quarts d'heure du jour
 _lock = threading.Lock()
 
 
@@ -193,8 +197,9 @@ def get_imbalance(debut: date, fin: date, client: str, now: float | None = None)
     return get_monthly(_imbalance, reseau.fetch_month, "reseau:", debut, fin, client, now)
 
 
-def get_latest_imbalance(client: str, now: float | None = None) -> tuple[list | None, str]:
-    """Dernier point [heure de Paris, MW, prix d'écart] du déséquilibre, rafraîchi au plus toutes les LIVE_MINUTES."""
+def get_latest_imbalance(client: str, now: float | None = None) -> tuple[list | None, str, list]:
+    """Dernier point [heure de Paris, MW, prix d'écart] du déséquilibre, rafraîchi au plus toutes les LIVE_MINUTES,
+    et moyennes horaires (MW) du jour, heure de Paris, None pour les heures sans donnée."""
     now = now or time.time()
     with _lock:
         hit = _live.get("recent")
@@ -206,7 +211,36 @@ def get_latest_imbalance(client: str, now: float | None = None) -> tuple[list | 
         points, origin = reseau.fetch_recent(), "MISS"
         with _lock:
             _live["recent"] = (now, points)
-    return (points[-1] if points else None), origin
+    return (points[-1] if points else None), origin, hourly_today(points, now)
+
+
+def hourly_today(points: list, now: float) -> list:
+    """Points [heure de Paris 'AAAA-MM-JJTHH:MM', valeur, …] -> 24 moyennes horaires du jour (None si absente)."""
+    day = marche.utc_to_paris(datetime.fromtimestamp(now, timezone.utc)).strftime("%Y-%m-%d")
+    sums, counts = [0.0] * 24, [0] * 24
+    for p in points:
+        if p[0][:10] == day and p[1] is not None:
+            h = int(p[0][11:13])
+            sums[h] += p[1]
+            counts[h] += 1
+    return [round(sums[h] / counts[h]) if counts[h] else None for h in range(24)]
+
+
+def get_co2_today(client: str, now: float | None = None) -> tuple[dict | None, str]:
+    """Intensité carbone du jour (éCO2mix), redemandée à l'ODRE au plus toutes les CO2_MINUTES."""
+    now = now or time.time()
+    with _lock:
+        hit = _live.get("co2")
+    if hit and now - hit[0] < CO2_MINUTES * 60 and hit[1] and marche.utc_to_paris(hit[1][-1][0]).date() == \
+            marche.utc_to_paris(datetime.fromtimestamp(now, timezone.utc)).date():
+        points, origin = hit[1], "HIT"
+    else:
+        if not allow_request("co2:" + client, now, MARKET_RATE_LIMIT):
+            raise marche.MarketError(429, "Limite de requêtes atteinte, réessayez plus tard")
+        points, origin = co2.fetch_today(datetime.fromtimestamp(now, timezone.utc)), "MISS"
+        with _lock:
+            _live["co2"] = (now, points)
+    return co2.summary(points, datetime.fromtimestamp(now, timezone.utc)), origin
 
 
 def parse_range(query: str) -> tuple[date, date]:
@@ -270,13 +304,16 @@ class Handler(BaseHTTPRequestHandler):
         if url.path in ("/", "/healthz"):
             return self._json(200, "OptiWatt relay OK")
 
-        if url.path == "/api/desequilibre/dernier" and not self.headers.get("Origin"):
-            return self._serve_latest_imbalance({})  # objet connecté (pas de navigateur, pas d'Origin)
-        cors = self._cors()
-        if cors is None:
-            return self._json(403, "Origine non autorisée")
+        if url.path in OPEN_PATHS and not self.headers.get("Origin"):
+            cors = {}  # objet connecté (pas de navigateur, pas d'Origin)
+        else:
+            cors = self._cors()
+            if cors is None:
+                return self._json(403, "Origine non autorisée")
         if url.path == "/api/desequilibre/dernier":
             return self._serve_latest_imbalance(cors)
+        if url.path == "/api/co2/aujourdhui":
+            return self._serve_co2(cors)
         if url.path == "/api/prix_day_ahead":
             return self._serve_prices(url.query, cors)
         if url.path in ("/api/desequilibre", "/api/desequilibre/brut"):
@@ -364,14 +401,26 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(503, "Le déséquilibre n'est pas configuré sur ce relais (ENTSOE_TOKEN)", cors)
         client = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
         try:
-            point, origin = get_latest_imbalance(client)
+            point, origin, hours = get_latest_imbalance(client)
         except marche.MarketError as e:
             return self._json(e.status, str(e), cors)
         if point is None:
             return self._json(404, "Aucune valeur de déséquilibre publiée ces 24 dernières heures", cors)
         age = (marche.utc_to_paris(datetime.now(timezone.utc)) - datetime.fromisoformat(point[0])).total_seconds()
-        body = {"heure": point[0], "mw": point[1], "prix_ecart": point[2] if len(point) > 2 else None, "age_min": max(0, int(age // 60)), "unite": "MW",
+        body = {"heure": point[0], "mw": point[1], "prix_ecart": point[2] if len(point) > 2 else None, "age_min": max(0, int(age // 60)), "heures": hours, "unite": "MW",
                 "convention": "positif = système excédentaire, négatif = système déficitaire"}
+        self._send(200, json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode(), cors, cache=origin)
+
+
+    def _serve_co2(self, cors: dict[str, str]):
+        client = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+        try:
+            body, origin = get_co2_today(client)
+        except marche.MarketError as e:
+            return self._json(e.status, str(e), cors)
+        if body is None:
+            return self._json(404, "Aucune intensité carbone publiée depuis minuit", cors)
+        body["source"] = "RTE éCO2mix temps réel (ODRE eco2mix-national-tr), mesure sans prévision"
         self._send(200, json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode(), cors, cache=origin)
 
 

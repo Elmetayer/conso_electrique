@@ -153,6 +153,15 @@ def test_dernier_sans_origin_et_cache(server):
     body = json.loads(b1)
     assert (s1, s2) == (200, 200) and (h1["X-OptiWatt-Cache"], h2["X-OptiWatt-Cache"]) == ("MISS", "HIT")
     assert body["heure"] == "2026-12-13T14:00" and body["mw"] == -850.5 and body["prix_ecart"] == 190.0
+    assert len(body["heures"]) == 24
     assert calls == ["recent"]
     assert get(base, "/api/desequilibre/dernier", {"Origin": "https://evil.example"})[0] == 403
     assert get(base, "/api/desequilibre?debut=2026-11-01&fin=2026-11-02")[0] == 403  # les autres routes restent fermées
+
+
+def test_moyennes_horaires_du_jour():
+    now = datetime(2026, 12, 13, 13, 30, tzinfo=timezone.utc).timestamp()  # 14 h 30 à Paris
+    pts = [["2026-12-12T23:45", 999.0, None], ["2026-12-13T13:45", 400.0, None], ["2026-12-13T14:00", -800.0, None],
+           ["2026-12-13T14:15", -600.0, None]]
+    h = main.hourly_today(pts, now)
+    assert h[13] == 400 and h[14] == -700 and h[23] is None
