@@ -17,6 +17,7 @@ describe('formats reconnus sans confirmation', () => {
     'énergie en kWh': '"Date";"kWh"\n"18/11/2025 00:30";"0,206"\n"18/11/2025 01:00";"0,256"\n"18/11/2025 01:30";"0,15"',
     'colonnes inversées, tabulations': 'Puissance (W)\tHorodatage\n412\t18/11/2025 00:30\n512\t18/11/2025 01:00\n300\t18/11/2025 01:30',
     'heure de début seule': 'Début;Puissance (W)\n18/11/2025 0:00;412\n18/11/2025 0:30;512\n18/11/2025 1:00;300',
+    'unité dans chaque cellule': 'Énergie;Date;Consommation\nÉlectricité;"18/11/2025 00:30:00";"0.206 kWh"\nÉlectricité;"18/11/2025 01:00:00";"256 Wh"\nÉlectricité;"18/11/2025 01:30:00";"0.15 kWh"',
     'heure UTC': 'Horodate;Valeur\n2025-11-17T23:30:00Z;412\n2025-11-18T00:00:00Z;512\n2025-11-18T00:30:00Z;300',
     'sans en-tête': '18/11/2025 00:30;412\n18/11/2025 01:00;512\n18/11/2025 01:30;300',
     'dates Excel en nombres': 'Horodate;Valeur;Unité\n45979,0208333333;0,412;Kilowatt\n45979,0416666667;0,512;Kilowatt\n45979,0625;0,3;Kilowatt',

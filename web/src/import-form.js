@@ -23,7 +23,7 @@ export function bindFileImport(input, { onPoints, onStatus }) {
   const message = (err) => {
     if (err instanceof ImportError) return err.message;
     console.error(err);
-    return "Ce fichier n'a pas pu être lu.";
+    return `Ce fichier n'a pas pu être lu. Détail technique : ${err.message}`;
   };
   const plural = (names) => (names.length === 1 ? names[0] : `${names.length} fichiers`);
 
@@ -31,7 +31,12 @@ export function bindFileImport(input, { onPoints, onStatus }) {
   function deliver(groups, unread) {
     const { result, names, failures } = mergeGroups(groups);
     const skipped = [...unread, ...failures];
-    onPoints(result.points, plural(names));
+    try {
+      onPoints(result.points, plural(names));
+    } catch (err) {
+      console.error(err);
+      throw new ImportError(`Le fichier est bien lu (${describeResult(result)}), mais ce navigateur n'arrive pas à l'afficher. Détail technique : ${err.message}`);
+    }
     onStatus([
       `${plural(names)} : ${describeResult(result)}.`,
       skipped.length ? `Non importé${skipped.length > 1 ? 's' : ''} : ${skipped.map((f) => `${f.name} (${f.message.replace(/\.$/, '')})`).join(' ; ')}.` : '',

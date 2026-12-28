@@ -139,6 +139,13 @@ export function readNumber(raw) {
   return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s) ? Number(s) : NaN;
 }
 
+/** Mesure d'une cellule, dans l'unité de la colonne : « 850 Wh » vaut 0,85 dans une colonne en kWh. */
+function readValue(raw, unit) {
+  const cell = unitOf(raw);
+  const kilo = (u) => (u?.startsWith('k') ? 1000 : 1);
+  return readNumber(raw) * (cell && unit ? kilo(cell) / kilo(unit) : 1);
+}
+
 /** Date Excel restée en nombre de jours dans un CSV (45658,003472). */
 function readSerial(raw) {
   const n = readNumber(raw);
@@ -281,9 +288,9 @@ export function guessLayout(rows) {
   const value = pick(numbers, (c) => valueScore(c.name));
   if (value.tie || (value.score === 0 && numbers.length > 1)) doubts.push('value');
 
-  // Unité : le titre, puis une colonne « Unité », puis le préambule. Sinon, des centaines ne peuvent être que des watts.
+  // Unité : les cellules (« 0.763 kWh »), le titre, une colonne « Unité », puis le préambule. Sinon, des centaines ne peuvent être que des watts.
   const unitColumn = columns.find((c) => /^unite?\b/.test(c.name));
-  let unit = unitOf(value.column.label) ?? unitOf(unitColumn?.cells[0]) ?? preambleUnit(rows, header);
+  let unit = unitOf(value.column.cells.find(unitOf)) ?? unitOf(value.column.label) ?? unitOf(unitColumn?.cells[0]) ?? preambleUnit(rows, header);
   if (!unit) {
     const max = Math.max(...value.column.cells.map(readNumber).filter(Number.isFinite));
     if (max >= 50) unit = 'W';
@@ -306,7 +313,7 @@ const MINUTE = 60_000;
 const DAY = 86_400_000;
 
 /** Mesures brutes d'un bloc de lignes, dans l'ordre du fichier. */
-function readBlock(rows, { date, time, value }) {
+function readBlock(rows, { date, time, value, unit }) {
   const items = [];
   let empty = 0;
   let current = null; // jour en cours, quand il est seul sur sa ligne
@@ -319,7 +326,7 @@ function readBlock(rows, { date, time, value }) {
       if (w.day == null || t?.ms == null) continue;
       w = { day: w.day, ms: t.ms, utc: t.utc };
     }
-    const v = readNumber(row[value]);
+    const v = readValue(row[value], unit);
     if (w.day == null) {
       if (current == null) continue;
       w = { ...w, day: current };

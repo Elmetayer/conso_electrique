@@ -1,6 +1,7 @@
 // Page pédagogique : explication animée de l'algorithme du simulateur de batterie.
 // Étapes 1 à 4 : une journée jouet (8 créneaux de 3 h) calculée ici, pour montrer le raisonnement.
 // Étapes 5 à 7 : le vrai moteur (battery.js) sur deux semaines de données d'exemple.
+import './compat.js';
 import './style.css';
 import './algo.css';
 import { demoPoints } from './demo.js';

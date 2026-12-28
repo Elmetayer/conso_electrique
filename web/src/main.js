@@ -1,3 +1,4 @@
+import './compat.js';
 import './style.css';
 import { aggregate, apiRange, isoDay, marginals, mergePoints, stepMinutes, summarize, toCsv } from './data.js';
 import { fetchBudget, fetchLoadCurve } from './api.js';
