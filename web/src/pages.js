@@ -108,9 +108,9 @@ export function keepAppAcrossPages({ onReturn }) {
     swap(name);
     const { hash } = new URL(url);
     window.scrollTo(0, push && name !== 'app' ? 0 : page.scroll);
-    // Navigation native vers l'ancre : défilement, :target et ouverture d'un bloc replié
-    if (push && name !== 'app' && hash) location.replace(hash);
     if (page.scripts?.length) await runScripts(page);
+    // Navigation native vers l'ancre (défilement, :target, ouverture d'un bloc replié), une fois la page prête à y réagir
+    if (push && name !== 'app' && hash && id === turn) location.replace(hash);
   }
 
   let lastScroll = window.scrollY;
