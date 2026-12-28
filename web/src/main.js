@@ -7,6 +7,7 @@ import { COMPARE_COLORS, ECO_COLORS, ECO_LABELS, batteryProfileChart, comparePro
 import { demoPoints } from './demo.js';
 import { bindFileImport } from './import-form.js';
 import { mountDecompose } from './decompose-form.js';
+import { keepAppAcrossPages } from './pages.js';
 import { compareProfile, comparePoints, demoPointsB } from './compare.js';
 import { coverageFlows, explainStrategy, periodCoverage, pointsBetween } from './battery.js';
 import { attachCo2, demoCo2, fetchCo2, summarizeCo2 } from './co2.js';
@@ -1106,6 +1107,8 @@ window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(rerenderAll, 200);
 });
+// Au retour de la documentation, on redessine : des données ont pu arriver, ou la largeur changer, entre-temps
+keepAppAcrossPages({ onReturn: rerenderAll });
 
 selectTab(location.hash === '#import' ? 'tab-csv' : 'tab-api');
 if (new URLSearchParams(location.search).has('demo')) {

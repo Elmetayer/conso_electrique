@@ -30,6 +30,8 @@ Navigateur ──► GitHub Pages (web/, site statique)
 
 L'import de fichier n'utilise pas le relais : il est traité entièrement dans le navigateur.
 
+**Passer de l'application à la documentation :** les mesures affichées ne vivent qu'en mémoire. `web/src/pages.js` ouvre donc `docs.html` et `algorithme.html` à la place de l'application, sans recharger la page, puis la réaffiche telle quelle. Actualiser la page efface toujours les mesures.
+
 ## Le relais : règles d'appel à conso.boris.sh
 
 Tous les visiteurs passent par l'unique IP du relais, et conso.boris.sh bloque les IP abusives sans avertissement ni déblocage. Le relais applique donc ses [règles d'usage](https://conso.boris.sh/blocage-ip/) (`server/politique.py`) :

@@ -10,7 +10,8 @@ import { DEFAULT_BATTERY, agedParams, cyclesCapPerDay, simulateBattery, simulate
 
 const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wait = (ms) => new Promise((r) => setTimeout(r, REDUCED ? 0 : ms));
-const $ = (sel) => document.querySelector(sel);
+const root = document.querySelector('main.algo'); // l'application peut être dans le même document (voir pages.js)
+const $ = (sel) => root.querySelector(sel);
 const NS = 'http://www.w3.org/2000/svg';
 const fmt = (x, d = 1) => x.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
 const eur = (x) => `${fmt(x, 2)} €`;
@@ -498,4 +499,4 @@ const reveal = new IntersectionObserver((entries) => {
     reveal.unobserve(e.target);
   }
 }, { rootMargin: '200px 0px' });
-document.querySelectorAll('.algo-step').forEach((n) => reveal.observe(n));
+root.querySelectorAll('.algo-step').forEach((n) => reveal.observe(n));
