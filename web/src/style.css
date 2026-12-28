@@ -65,6 +65,9 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .with-btn { display: flex; gap: 0.4rem; }
 details summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
 details[open] summary { margin-bottom: 0.6rem; }
+.step { margin: 0; font-size: 1rem; }
+.step-range { border: 0; border-top: 1px solid var(--line); padding: 0.9rem 0 0; margin: 0; }
+.step-range[hidden] { display: none; }
 .hint { color: var(--muted); font-size: 0.85rem; margin: 0.4rem 0 0; }
 
 button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 0.5rem 0.9rem; cursor: pointer; }

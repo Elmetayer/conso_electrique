@@ -49,7 +49,7 @@
       <summary><h2>1. Principe</h2></summary>
       <p>L'application est un site statique hébergé sur GitHub Pages. Elle s'appuie sur <a href="https://conso.boris.sh">Conso API</a> (conso.boris.sh), un service gratuit qui relaie les API officielles d'Enedis, et propose deux façons de charger des données :</p>
       <ul>
-        <li><strong>Par l'API</strong> : la courbe de charge (puissance par pas de 30 min) des 1 à 30 derniers jours, avec votre PRM et votre token ;</li>
+        <li><strong>Par l'API</strong> : la courbe de charge (puissance par pas de 30 min) de votre compteur, avec votre PRM et votre token ;</li>
         <li><strong>Par import d'un fichier CSV ou Excel</strong> téléchargé depuis votre espace client Enedis ou celui de votre fournisseur, sans limite de durée.</li>
       </ul>
       <pre><code>Navigateur (GitHub Pages) ──► Relais Python (Railway) ──► conso.boris.sh ──► Enedis
@@ -70,6 +70,11 @@
 
       <details class="block doc-section" id="api">
       <summary><h2>3. Onglet « Ma consommation »</h2></summary>
+      <p>Le chargement se fait en deux étapes :</p>
+      <ol>
+        <li><strong>Ton compteur</strong> : renseignez le PRM et le token, puis « Continuer ». L'application lit l'historique déjà enregistré sur le relais pour ce couple et les appels encore possibles aujourd'hui. Rien n'est demandé à conso.boris.sh à ce stade : le token n'est vraiment vérifié qu'au premier chargement.</li>
+        <li><strong>La période</strong> : l'application propose la plus longue période qu'elle peut afficher en entier, en réunissant cet historique et les nouvelles données que permettent les appels restants (7 jours par appel). Vous pouvez changer le début et la fin ; le nombre d'appels nécessaires est indiqué avant de lancer.</li>
+      </ol>
       <table>
         <tr><th>Champ</th><th>Rôle</th></tr>
         <tr><td>PRM</td><td>Identifiant à 14 chiffres du compteur.</td></tr>
@@ -77,8 +82,9 @@
         <tr><td>Puissance souscrite</td><td>Plafond de l'échelle de couleur (en W ≈ kVA × 1000). Les valeurs supérieures sont affichées à la couleur maximale et signalées « plafonnée » dans l'infobulle. « Automatique » n'applique aucun plafond et cale l'échelle sur le 99<sup>e</sup> centile des valeurs, pour qu'un pic isolé n'écrase pas les contrastes.</td></tr>
         <tr><td>Pas de temps</td><td>Durée représentée par une case : <strong>1 heure</strong> (24 colonnes par jour, vue d'ensemble) ou <strong>30 minutes</strong> (48 colonnes). 30 minutes est le pas le plus fin, celui de la courbe de charge Linky : chaque case correspond alors à une mesure, sans regroupement.</td></tr>
         <tr><td>Agrégation par case</td><td>Façon de regrouper les mesures qui tombent dans une même case. Au pas d'1 heure, une case contient deux mesures de 30 min : <em>Maximum</em> fait ressortir les pics, <em>Moyenne</em> reflète l'énergie consommée. Au pas de 30 minutes, une case ne contient qu'une mesure Linky : le choix est alors grisé, faute de mesures à regrouper (sauf si un fichier importé a un pas plus fin, de 10 ou 15 min).</td></tr>
-        <tr><td>Nombre de jours / Jusqu'au</td><td>Période demandée : les N jours qui précèdent la date choisie (exclue). Les données de la veille sont disponibles chaque matin.</td></tr>
-        <tr><td>Mémoriser</td><td>Enregistre le PRM et le token dans le stockage local de ce navigateur uniquement.</td></tr>
+        <tr><td>Du / Au</td><td>Période à afficher, jours de début et de fin compris. Les données de la veille sont disponibles chaque matin. Si la période demande plus d'appels qu'il n'en reste, les jours les plus récents sont chargés d'abord.</td></tr>
+        <tr><td>Effacer l'historique du relais</td><td>Supprime du relais et de ce navigateur toutes les mesures enregistrées pour ce PRM et ce token.</td></tr>
+        <tr><td>Mémoriser</td><td>Enregistre le PRM, le token et les 100 derniers jours chargés dans le stockage local de ce navigateur. L'historique du relais, lui, est tenu dans tous les cas.</td></tr>
         <tr><td>Paramètres avancés</td><td>URL du relais (voir <a href="#relais">§ 12</a>). Pré-remplie avec le relais officiel : n'y touchez que si vous utilisez votre propre relais.</td></tr>
       </table>
       <p>Le résultat affiche trois indicateurs (période, énergie consommée, pic de puissance) et la heatmap. Les boutons <strong>PNG</strong>, <strong>SVG</strong> et <strong>Données CSV</strong> permettent d'exporter le graphique ou les mesures brutes, au même format que l'espace client Enedis : le fichier est donc réimportable dans l'onglet « Import ».</p>
@@ -344,9 +350,9 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
       <summary><h2>10. Limites et bon usage</h2></summary>
       <ul>
         <li>Les quotas Enedis (5 requêtes/s, 10 000 requêtes/h) sont partagés par <em>tous</em> les utilisateurs de Conso API. Les abus entraînent un blocage d'IP automatique, potentiellement définitif.</li>
-        <li>Enedis ne met à jour les données qu'<strong>une fois par jour</strong> : une requête quotidienne suffit. OptiWatt évite les appels inutiles à deux niveaux : votre navigateur garde les jours déjà chargés, et le relais a son propre cache (voir <a href="#relais">§ 12</a>).</li>
-        <li>La courbe de charge est limitée à <strong>7 jours par requête</strong>. Au-delà (jusqu'à 30 jours), l'application enchaîne les requêtes une par une, en partant des jours les plus récents, et ne demande que les jours qui manquent.</li>
-        <li>Chaque PRM a droit à <strong>3 appels par jour</strong>, soit 21 jours de données. 30 jours se chargent donc en deux fois : relancez la même demande le lendemain, avec « Mémoriser » coché (ou l'onglet resté ouvert). Ensuite, un appel par jour suffit. Pour un historique plus long, utilisez l'import CSV ou <strong>Conso Downloader</strong>, l'extension Chrome recommandée par conso.boris.sh.</li>
+        <li>Enedis ne met à jour les données qu'<strong>une fois par jour</strong> : une requête quotidienne suffit. OptiWatt évite les appels inutiles à deux niveaux : le relais garde l'historique de chaque compteur, et votre navigateur les jours récents (voir <a href="#relais">§ 12</a>).</li>
+        <li>La courbe de charge est limitée à <strong>7 jours par requête</strong>. Au-delà, l'application enchaîne les requêtes une par une, en partant des jours les plus récents, et ne demande que les jours qui manquent.</li>
+        <li>Chaque PRM a droit à <strong>3 appels par jour</strong>, soit 21 jours de données. L'historique s'allonge à chaque visite, puisque les jours chargés restent sur le relais ; un appel par jour suffit à le tenir à jour. La profondeur de la courbe de charge chez Enedis est estimée à 24 mois. Pour charger un long historique d'un coup, utilisez l'import CSV ou <strong>Conso Downloader</strong>, l'extension Chrome recommandée par conso.boris.sh.</li>
         <li>Le plafond « kVA × 1000 » est une approximation : la puissance souscrite est apparente (VA), alors que la courbe de charge mesure une puissance active (W).</li>
       </ul>
       </details>
@@ -357,12 +363,15 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
         <li>Les graphiques sont calculés dans votre navigateur. Les fichiers importés ne quittent pas votre appareil.</li>
         <li>Lors d'un appel à l'API, le PRM et le token transitent par le relais jusqu'à conso.boris.sh. Le relais :
           <ul>
-            <li>ne journalise aucune requête et n'écrit sur disque ni PRM, ni token, ni adresse, ni mesure ;</li>
-            <li>garde en mémoire vive, pendant 7 jours au plus, les réponses, rangées sous une empreinte SHA-256 qui ne permet pas de retrouver le token ;</li>
+            <li>ne journalise aucune requête et n'écrit sur disque ni PRM, ni token, ni adresse IP ;</li>
+            <li><strong>garde les courbes de charge reçues</strong>, sans limite de durée, dans un fichier par couple PRM + token. Ce fichier est chiffré avec une clé tirée du couple, que le relais n'enregistre pas : sans le PRM <em>et</em> le token, personne ne peut le relire, pas même l'administrateur du relais à partir du disque ;</li>
+            <li>garde en mémoire vive, pendant 7 jours au plus, les réponses, rangées sous une empreinte qui ne permet pas de retrouver le token ;</li>
             <li>compte les appels du jour par PRM et par adresse IP, sous forme d'empreintes dont la clé aléatoire change chaque jour. Ces compteurs sont enregistrés sur le volume du relais, s'il en a un, pour survivre aux redémarrages ;</li>
-            <li>perd les réponses gardées en mémoire à chaque redémarrage ou redéploiement.</li>
+            <li>perd les réponses gardées en mémoire vive à chaque redémarrage, mais pas l'historique chiffré.</li>
           </ul>
         </li>
+        <li>« Effacer l'historique du relais » supprime ce fichier. Il faut pour cela le PRM et le token qui ont servi à le remplir. Retirer le consentement sur Enedis n'efface pas l'historique déjà enregistré.</li>
+        <li>Un <strong>nouveau token</strong> ouvre un nouvel historique : l'ancien n'est lisible, et effaçable, qu'avec l'ancien token.</li>
         <li>Si vous cochez « Mémoriser », le token et les mesures déjà chargées (100 jours au plus par PRM) sont conservés en clair dans le stockage local de votre navigateur. Décochez la case et relancez une demande pour les effacer. Ne l'activez pas sur un appareil partagé.</li>
       </ul>
       </details>
@@ -374,14 +383,14 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
       <p class="callout">Un premier relais hébergé sur Cloudflare Workers a été abandonné en novembre 2026 : conso.boris.sh bloque les adresses IP partagées de Cloudflare (page « Attention Required »). Le relais actuel tourne sur Railway, dont l'IP sortante est acceptée.</p>
 
       <h3>Ce que fait le relais</h3>
-      <p>Le code se trouve dans <code>server/main.py</code> (bibliothèque standard Python, sans dépendance). Pour chaque requête <code>GET /api/&lt;type&gt;</code> :</p>
+      <p>Le code se trouve dans <code>server/main.py</code> (bibliothèque standard Python ; seul le chiffrement de l'historique demande la bibliothèque <code>cryptography</code>). Pour chaque requête <code>GET /api/&lt;type&gt;</code> :</p>
       <ol>
         <li>Il vérifie que la page appelante fait partie des origines autorisées (<code>ALLOWED_ORIGINS</code>). Sinon, il répond <code>403 Origine non autorisée</code>.</li>
         <li>Il vérifie que le type de données est connu de Conso API et qu'un en-tête <code>Authorization: Bearer …</code> est présent.</li>
         <li>Il vérifie le PRM et les dates : une requête vouée à l'échec n'est pas transmise.</li>
         <li>Il cherche la réponse dans son <strong>cache</strong>. Si elle y est, il la renvoie aussitôt.</li>
         <li>Sinon, il vérifie les <strong>quotas du jour</strong>, attend son tour, puis appelle conso.boris.sh avec un <code>User-Agent</code> qui identifie OptiWatt, comme le demande le service.</li>
-        <li>Il renvoie la réponse. Si conso.boris.sh répond par une page HTML de blocage, il la convertit en erreur JSON explicite (« Requête bloquée par le pare-feu de conso.boris.sh »).</li>
+        <li>Il ajoute la courbe de charge reçue à l'<strong>historique</strong> du compteur, puis renvoie la réponse. Si conso.boris.sh répond par une page HTML de blocage, il la convertit en erreur JSON explicite (« Requête bloquée par le pare-feu de conso.boris.sh »).</li>
       </ol>
 
       <h3>Quotas par jour</h3>
@@ -395,7 +404,7 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
       <ul>
         <li>Seuls les appels réellement transmis comptent, <strong>y compris ceux qui échouent</strong>. Les réponses du cache ne comptent pas.</li>
         <li>Au-delà, le relais répond <code>429</code> sans contacter conso.boris.sh. L'en-tête <code>Retry-After</code> donne l'attente en secondes. Les compteurs repartent à zéro à minuit, heure de Paris.</li>
-        <li>Le site affiche les appels restants (<code>GET /api/budget?pointId=</code>, qui n'appelle pas conso.boris.sh) et limite le nombre de jours proposé à ce qu'ils permettent, compte tenu des jours déjà chargés : 21, 14 ou 7 jours sans rien en mémoire.</li>
+        <li>Le site affiche les appels restants (<code>GET /api/budget?pointId=</code>, qui n'appelle pas conso.boris.sh) et propose une période en conséquence, compte tenu des jours déjà enregistrés : 21, 14 ou 7 jours sans historique.</li>
         <li>Quand il n'en reste plus, il renvoie vers l'import d'un fichier. Une demande déjà faite peut toutefois encore être servie par le cache du relais.</li>
       </ul>
 
@@ -406,6 +415,21 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
         <li>Si conso.boris.sh bloque l'IP, tous les appels sont suspendus pendant <strong>24 h</strong>. S'il répond <code>429</code>, la pause dure le temps qu'il demande, une heure au moins. Pendant une pause, le relais répond <code>503</code>, mais le cache reste disponible.</li>
       </ul>
 
+      <h3 id="historique">Historique par compteur</h3>
+      <p>Le relais range par jour chaque courbe de charge reçue, dans un fichier par couple PRM + token (<code>server/historique.py</code>, dossier <code>historique/</code> du volume). Le nom du fichier et la clé de chiffrement (Fernet : AES-128 et HMAC-SHA256) sont deux empreintes différentes du couple. Le token étant une longue chaîne signée par conso.boris.sh, il ne se devine pas.</p>
+      <table>
+        <tr><th>Requête (en-tête <code>Authorization: Bearer …</code>)</th><th>Réponse</th></tr>
+        <tr><td><code>GET /api/historique?pointId=</code></td><td>Nombre de mesures de chaque jour enregistré, jours récents encore incomplets (<code>provisoires</code>, à redemander) et plage que l'API peut fournir (<code>plage_api</code>).</td></tr>
+        <tr><td><code>GET /api/historique?pointId=&amp;dateDebut=&amp;dateFin=</code></td><td>Mesures de ces jours : <code>[minute de fin, W]</code>. Fin exclue, sans limite de 7 jours.</td></tr>
+        <tr><td><code>DELETE /api/historique?pointId=</code></td><td>Efface l'historique du couple.</td></tr>
+      </table>
+      <ul>
+        <li>Ces requêtes n'appellent jamais conso.boris.sh et ne comptent pas dans les quotas.</li>
+        <li>Un couple faux et un couple inconnu donnent la même réponse, un historique vide. Un fichier n'est créé qu'après une réponse valable de conso.boris.sh.</li>
+        <li>Un jour sans mesure, ou incomplet depuis plus de 3 jours, est considéré comme définitif.</li>
+        <li>Sans volume, l'historique est désactivé et le site se contente des jours gardés par le navigateur.</li>
+      </ul>
+
       <h3>Cache</h3>
       <table>
         <tr><th>Réponse</th><th>Conservation</th></tr>
@@ -414,7 +438,7 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
         <tr><td>Requête refusée (400, 401…)</td><td><strong>4 heures</strong>. Corriger le token ou les dates donne une autre requête, qui part aussitôt.</td></tr>
         <tr><td>Panne d'Enedis ou de conso.boris.sh (5xx)</td><td><strong>1 heure</strong></td></tr>
       </table>
-      <p>Une même requête, c'est le même type de données, le même PRM, les mêmes dates et le même token. Le cache vit en mémoire vive (RAM) du conteneur Railway, rien sur disque : il est vidé à chaque redémarrage. Il contient au plus <strong>1 000 réponses</strong> (<code>CACHE_MAX_ENTRIES</code>, environ 15 Mo), les plus anciennes étant supprimées en premier. L'en-tête de réponse <code>X-OptiWatt-Cache</code> vaut <code>HIT</code> (cache) ou <code>MISS</code> (appel réel).</p>
+      <p>Une même requête, c'est le même type de données, le même PRM, les mêmes dates et le même token. Ce cache vit en mémoire vive (RAM) du conteneur Railway : il est vidé à chaque redémarrage, contrairement à l'historique. Il contient au plus <strong>1 000 réponses</strong> (<code>CACHE_MAX_ENTRIES</code>, environ 15 Mo), les plus anciennes étant supprimées en premier. L'en-tête de réponse <code>X-OptiWatt-Cache</code> vaut <code>HIT</code> (cache) ou <code>MISS</code> (appel réel).</p>
 
       <h3>Prix de gros (ENTSO-E)</h3>
       <p>Le relais sert aussi <code>GET /api/prix_day_ahead?debut=AAAA-MM-JJ&amp;fin=AAAA-MM-JJ</code> (fin exclue, 3 ans maximum). Il interroge ENTSO-E avec un token gardé côté serveur, découpe la demande par mois civil et met chaque mois en cache : <strong>30 jours</strong> pour un mois terminé (les prix publiés ne changent plus), <strong>1 heure</strong> pour le mois en cours. Aucun PRM ni token Linky n'est transmis pour cette route. Les mois réellement demandés à ENTSO-E sont limités à <code>MARKET_RATE_LIMIT</code> par heure et par IP.</p>
@@ -432,7 +456,8 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
         <tr><td><code>PRM_DAILY_LIMIT</code></td><td><code>3</code></td><td>Appels à conso.boris.sh par jour et par PRM. 3 est le maximum conseillé par conso.boris.sh.</td></tr>
         <tr><td><code>IP_DAILY_LIMIT</code></td><td><code>12</code></td><td>Appels par jour et par IP cliente.</td></tr>
         <tr><td><code>GLOBAL_DAILY_LIMIT</code></td><td><code>100</code></td><td>Appels par jour pour tout le relais.</td></tr>
-        <tr><td><code>STATE_DIR</code></td><td>volume Railway</td><td>Dossier où enregistrer les compteurs du jour. Sans volume ni valeur, ils restent en mémoire et repartent à zéro à chaque redémarrage.</td></tr>
+        <tr><td><code>STATE_DIR</code></td><td>volume Railway</td><td>Dossier où enregistrer les compteurs du jour et les historiques chiffrés. Sans volume ni valeur, les compteurs repartent à zéro à chaque redémarrage et l'historique est désactivé.</td></tr>
+        <tr><td><code>API_MAX_DAYS</code></td><td><code>730</code></td><td>Profondeur supposée de la courbe de charge chez Enedis, en jours : borne la période proposée.</td></tr>
         <tr><td><code>MIN_INTERVAL</code></td><td><code>2</code></td><td>Secondes entre deux appels.</td></tr>
         <tr><td><code>BLOCK_PAUSE_HOURS</code></td><td><code>24</code></td><td>Durée de la pause générale après un blocage, en heures.</td></tr>
         <tr><td><code>CACHE_DAYS</code></td><td><code>7</code></td><td>Conservation d'une réponse complète, en jours.</td></tr>
@@ -445,7 +470,7 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
       <p>Le relais expose aussi <code>/healthz</code>, qui répond <code>OptiWatt relay OK</code>. Railway s'en sert pour vérifier que le service tourne.</p>
 
       <h3>Limite connue</h3>
-      <p>Le cache et les quotas réduisent fortement le risque, mais toutes les requêtes partent toujours de la même IP. Le plafond de 100 appels par jour est une estimation prudente : conso.boris.sh ne publie pas de seuil par IP. Railway ne garantit pas non plus que l'IP du relais lui soit réservée : un abus commis par un autre de ses clients pourrait la faire bloquer. La parade serait que chacun lance le relais sur sa propre machine (<code>python server/main.py</code>, puis <code>http://localhost:8787</code> comme URL du relais), pour que les appels partent de sa propre connexion.</p>
+      <p>Le cache et les quotas réduisent fortement le risque, mais toutes les requêtes partent toujours de la même IP. Le plafond de 100 appels par jour est une estimation prudente : conso.boris.sh ne publie pas de seuil par IP. Railway ne garantit pas non plus que l'IP du relais lui soit réservée : un abus commis par un autre de ses clients pourrait la faire bloquer. La parade serait que chacun lance le relais sur sa propre machine (<code>python server/main.py</code>, puis <code>http://localhost:8787</code> comme URL du relais), pour que les appels partent de sa propre connexion. Pour y garder aussi l'historique : <code>pip install -r server/requirements.txt</code>, et un dossier dans <code>STATE_DIR</code>.</p>
       </details>
 
       <details class="block doc-section" id="deploiement">
@@ -462,6 +487,7 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
         <li>Dans le service : <em>Settings → Source → Root Directory</em> = <code>server</code>. Le fichier <code>server/railway.json</code> fournit la commande de démarrage (<code>python main.py</code>) et le contrôle de santé (<code>/healthz</code>). Railway redéploie le relais à chaque push qui modifie <code>server/</code>.</li>
         <li><em>Settings → Networking → Generate Domain</em> donne l'URL publique, de la forme <code>https://….up.railway.app</code>.</li>
         <li>Dans <em>Variables</em>, définissez <code>ALLOWED_ORIGINS</code> avec l'adresse de votre site (<code>https://&lt;user&gt;.github.io</code>).</li>
+        <li>Pour garder les compteurs et l'historique d'un redéploiement à l'autre, ajoutez un <strong>volume</strong> au service (n'importe quel point de montage).</li>
         <li>Vérifiez : <code>https://….up.railway.app/healthz</code> doit afficher <code>OptiWatt relay OK</code>.</li>
       </ol>
       <h3>Relier les deux</h3>

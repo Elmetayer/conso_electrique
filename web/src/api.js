@@ -58,3 +58,40 @@ export async function fetchBudget({ prm, baseUrl }) {
     return Number.isInteger(body?.possible) ? body : null;
   } catch { return null; }
 }
+
+/**
+ * Historique que le relais garde pour ce couple PRM + token, ou null s'il n'en tient pas (relais absent,
+ * injoignable, sans volume ou d'une version antérieure). N'appelle jamais conso.boris.sh.
+ * Sans période, `jours` donne le nombre de mesures par jour ; avec une période, les mesures [[minute de fin, W], …].
+ * `provisoires` : jours récents incomplets, à redemander. Les dates de fin sont exclues.
+ * @returns {Promise<{jours: Object, provisoires: string[], plage_api: {debut: string, fin: string}} | null>}
+ */
+export async function fetchHistory({ prm, token, baseUrl, dateDebut, dateFin }) {
+  if (!baseUrl) return null;
+  try {
+    const params = new URLSearchParams({ pointId: prm, ...(dateDebut ? { dateDebut, dateFin } : {}) });
+    const res = await fetch(`${baseUrl.replace(/\/+$/, '')}/api/historique?${params}`, { headers: { Authorization: `Bearer ${token}` } });
+    const body = res.ok ? await res.json() : null;
+    return body?.actif && body.jours ? body : null;
+  } catch { return null; }
+}
+
+/** Efface du relais l'historique de ce couple PRM + token. */
+export async function eraseHistory({ prm, token, baseUrl }) {
+  const res = await fetch(`${baseUrl.replace(/\/+$/, '')}/api/historique?pointId=${prm}`, {
+    method: 'DELETE', headers: { Authorization: `Bearer ${token}` },
+  }).catch(() => null);
+  if (!res?.ok) throw new Error("L'historique n'a pas pu être effacé du relais, réessaie dans quelques minutes.");
+}
+
+/**
+ * PRM couverts par un token conso.boris.sh, lus dans le token lui-même (JWT, champ `sub`), sans appel.
+ * null si le token n'a pas la forme attendue : on laisse alors conso.boris.sh en juger.
+ */
+export function tokenPrms(token) {
+  try {
+    const { sub } = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    const prms = [sub].flat().map(String);
+    return prms.length && prms.every((p) => /^\d{14}$/.test(p)) ? prms : null;
+  } catch { return null; }
+}

@@ -22,9 +22,17 @@ les seules ouvertes aux appels sans en-tête Origin (objets connectés) : elles 
 lus sur la plateforme ENTSO-E avec le token ENTSOE_TOKEN (voir marche.py) :
 mis en cache par mois, 30 jours pour un mois terminé, 1 heure sinon.
 
-Rien n'est journalisé, et aucune mesure, aucun PRM ni token n'est écrit sur disque : seuls les
-compteurs du jour le sont, sous forme d'empreintes, s'il y a un volume.
-Bibliothèque standard uniquement.
+Chaque courbe de charge reçue est ajoutée à l'historique du couple PRM + token, chiffré sur le volume
+(voir historique.py) :
+
+- GET /api/historique?pointId= donne les jours enregistrés et la plage que l'API peut fournir ;
+- avec &dateDebut=&dateFin=, il donne aussi les mesures de ces jours ;
+- DELETE /api/historique?pointId= efface tout.
+
+Ces routes lisent le token dans l'en-tête Authorization et n'appellent jamais conso.boris.sh.
+
+Rien n'est journalisé, et ni PRM ni token n'est écrit sur disque. S'il y a un volume, il contient les compteurs
+du jour, sous forme d'empreintes, et les historiques chiffrés. Seule dépendance : `cryptography`, pour ces derniers.
 """
 
 from __future__ import annotations
@@ -44,6 +52,7 @@ from datetime import date, datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 
 import co2
+import historique
 import marche
 import politique
 import reseau
@@ -68,6 +77,7 @@ PATH_RE = re.compile(r"^/api/([a-z_]+)$")
 
 _cache: OrderedDict[str, tuple[float, int, bytes]] = OrderedDict()  # clé -> (expiration, statut, corps), du plus ancien au plus récent
 _politique = politique.Politique(os.path.join(politique.STATE_DIR, "compteurs.json") if politique.STATE_DIR else None)
+_historique = historique.Historique(os.path.join(politique.STATE_DIR, "historique") if politique.STATE_DIR else None)
 _hits: dict[str, list[float]] = {}
 _prices: dict[str, tuple[float, list]] = {}  # mois 'AAAA-MM' -> (horodatage, points)
 _imbalance: dict[str, tuple[float, list]] = {}  # idem pour le déséquilibre (ENTSO-E)
@@ -76,8 +86,25 @@ _lock = threading.Lock()
 _refresh_lock = threading.Lock()  # tenu pendant le téléchargement du dernier déséquilibre : jamais deux en parallèle
 
 
-def cache_key(api_type: str, query: str, auth: str) -> str:
-    return hashlib.sha256(f"{api_type}?{query}|{auth}".encode()).hexdigest()
+def bearer(auth: str) -> str:
+    return auth.removeprefix("Bearer ").strip()
+
+
+def cache_key(api_type: str, query: str, prm: str, auth: str) -> str:
+    """Commence par l'empreinte du couple PRM + token, pour pouvoir effacer toutes ses réponses."""
+    return f"{historique.pair_id(prm, bearer(auth))}:{hashlib.sha256(f'{api_type}?{query}'.encode()).hexdigest()}"
+
+
+def erase_history(prm: str, auth: str) -> bool:
+    """Efface l'historique du couple, et ses réponses encore en mémoire vive."""
+    # Le tour d'appel : une réponse en route ne doit pas recréer l'historique juste après
+    with _politique.turn:
+        erased = _historique.erase(prm, bearer(auth))
+        prefix = historique.pair_id(prm, bearer(auth)) + ":"
+        with _lock:
+            for k in [k for k in _cache if k.startswith(prefix)]:
+                del _cache[k]
+    return erased
 
 
 def cache_store(key: str, status: int, body: bytes, now: float, ttl: float) -> None:
@@ -140,7 +167,7 @@ def relay(api_type: str, query: str, auth: str, client: str) -> tuple[int, bytes
     """Réponse du cache, sinon de conso.boris.sh si les règles d'appel le permettent (politique.Refus sinon)."""
     prm, debut, fin = politique.parse_query(api_type, query, time.time())
     query = politique.canonical_query(prm, debut, fin)
-    key = cache_key(api_type, query, auth)
+    key = cache_key(api_type, query, prm, auth)
     hit = cache_get(key, time.time())
     if hit:
         return *hit, "HIT"
@@ -153,6 +180,10 @@ def relay(api_type: str, query: str, auth: str, client: str) -> tuple[int, bytes
         _politique.reserve(prm, client, time.time())
         _politique.wait_turn()
         status, body = fetch_upstream(api_type, query, auth)
+        if api_type in historique.CURVES and status >= 400 and re.search(rb"no.?data.?found", body, re.I):
+            status, body = 200, b'{"grandeur": []}'  # Enedis signale ainsi une période sans mesure
+        if status == 200:
+            _historique.add(api_type, prm, bearer(auth), debut, fin, body, politique.paris_now(time.time()).date())
         cache_store(key, status, body, time.time(), politique.cache_ttl(status, body, debut, fin))
         return status, body, "MISS"
     finally:
@@ -309,7 +340,7 @@ class Handler(BaseHTTPRequestHandler):
         if "*" in ALLOWED_ORIGINS or origin in ALLOWED_ORIGINS:
             return {
                 "Access-Control-Allow-Origin": origin or "*",
-                "Access-Control-Allow-Methods": "GET, OPTIONS",
+                "Access-Control-Allow-Methods": "GET, DELETE, OPTIONS",
                 "Access-Control-Allow-Headers": "Authorization, Accept",
                 "Access-Control-Max-Age": "86400",
                 "Access-Control-Expose-Headers": "X-OptiWatt-Cache, Retry-After",
@@ -361,6 +392,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_imbalance(url.path, url.query, cors)
         if url.path == "/api/budget":
             return self._serve_budget(url.query, cors)
+        if url.path == "/api/historique":
+            return self._serve_history(url.query, cors)
         m = PATH_RE.match(url.path)
         if not m or m.group(1) not in TYPES:
             return self._json(404, "Type de données inconnu", cors)
@@ -377,6 +410,54 @@ class Handler(BaseHTTPRequestHandler):
                 headers["Retry-After"] = str(e.retry_after)
             return self._send(e.status, json.dumps({"status": e.status, "code": e.code, "message": str(e)}).encode(), headers)
         self._send(status, body, cors, cache=origin)
+
+
+    def do_DELETE(self):
+        cors = self._cors()
+        if cors is None:
+            return self._json(403, "Origine non autorisée")
+        url = urlsplit(self.path)
+        if url.path != "/api/historique":
+            return self._json(404, "Rien à effacer ici", cors)
+        prm = parse_qs(url.query).get("pointId", [""])[0]
+        auth = self.headers.get("Authorization", "")
+        if not re.fullmatch(r"[0-9]{14}", prm) or not auth.startswith("Bearer "):
+            return self._json(400, "PRM (14 chiffres) et en-tête 'Authorization' attendus", cors)
+        try:
+            erased = erase_history(prm, auth)
+        except OSError:
+            return self._json(500, "L'historique n'a pas pu être effacé, réessayez plus tard", cors)
+        self._send(200, json.dumps({"efface": erased}).encode(), cors)
+
+
+    def _serve_history(self, query: str, cors: dict[str, str]):
+        """Jours enregistrés pour le couple (nombre de mesures), ou leurs mesures si une période est donnée."""
+        auth = self.headers.get("Authorization", "")
+        q = parse_qs(query)
+        prm = q.get("pointId", [""])[0]
+        if not re.fullmatch(r"[0-9]{14}", prm) or not auth.startswith("Bearer "):
+            return self._json(400, "PRM (14 chiffres) et en-tête 'Authorization' attendus", cors)
+        period = None
+        if "dateDebut" in q or "dateFin" in q:
+            try:
+                period = [date.fromisoformat(q[k][0]).isoformat() for k in ("dateDebut", "dateFin")]
+            except (KeyError, ValueError):
+                return self._json(400, "Dates attendues au format AAAA-MM-JJ", cors)
+        try:
+            days = _historique.days("courbe_de_charge_consommation", prm, bearer(auth))
+        except OSError:
+            return self._json(500, "L'historique est momentanément illisible, réessayez plus tard", cors)
+        if period:
+            days = {d: v for d, v in days.items() if period[0] <= d < period[1]}
+        today = politique.paris_now(time.time()).date()
+        body = {
+            "actif": _historique.active,
+            # Dates de fin exclues, comme pour conso.boris.sh
+            "plage_api": {"debut": (today - timedelta(days=historique.API_MAX_DAYS)).isoformat(), "fin": today.isoformat()},
+            "jours": {d: v["p"] if period else len(v["p"]) for d, v in days.items()},
+            "provisoires": [d for d, v in days.items() if not v["ok"]],  # incomplets : à redemander
+        }
+        self._send(200, json.dumps(body, separators=(",", ":")).encode(), cors)
 
 
     def _serve_budget(self, query: str, cors: dict[str, str]):
@@ -470,6 +551,7 @@ def main():
     print(f"OptiWatt relay sur le port {port} — origines autorisées : {', '.join(sorted(ALLOWED_ORIGINS))}"
           f" — prix ENTSO-E : {'activés' if ENTSOE_TOKEN else 'non configurés'}"
           f" — compteurs : {'enregistrés' if politique.STATE_DIR else 'en mémoire seulement'}"
+          f" — historique : {'chiffré sur le volume' if _historique.active else 'désactivé (volume ou cryptography absent)'}"
           f" — déséquilibre (ENTSO-E) : {'activé' if reseau.configured() else 'non configuré'}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
 

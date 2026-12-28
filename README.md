@@ -4,7 +4,7 @@ Visualisez la consommation de votre compteur Linky sous forme de heatmaps (jour 
 
 **Application :** https://elmetayer.github.io/conso_electrique/ · **Documentation :** [docs.html](https://elmetayer.github.io/conso_electrique/docs.html)
 
-- **Ma consommation** : courbe de charge des 1 à 30 derniers jours via [conso.boris.sh](https://conso.boris.sh) (PRM + token).
+- **Ma consommation** : courbe de charge via [conso.boris.sh](https://conso.boris.sh). On renseigne d'abord le PRM et le token ; l'application propose ensuite une période d'après l'historique déjà gardé par le relais et les appels encore possibles.
 - **Import d'un ou plusieurs fichiers** : CSV ou Excel (Enedis, fournisseur…), colonnes et unité reconnues automatiquement, vue « par mois » ou « long », sans limite de durée.
 - **Comparer deux PRM** : consommation d'un second compteur (API ou fichier) face au premier, en heatmaps côte à côte, en heatmap d'écart ou en profil journalier.
 - **Décomposer la consommation** : retire du total des appareils mesurés (fichier de courbe de charge) et estime la part liée à la température du département ou à un autre signal.
@@ -23,7 +23,7 @@ Navigateur ──► GitHub Pages (web/, site statique)
 | Dossier | Rôle |
 |---|---|
 | `web/` | Site statique (Vite + [Observable Plot](https://observablehq.com/plot/)), publié sur GitHub Pages |
-| `server/` | Relais Python (bibliothèque standard) hébergé sur Railway |
+| `server/` | Relais Python (bibliothèque standard, et `cryptography` pour l'historique) hébergé sur Railway |
 | `python/` | CLI `optiwatt` : récupération longue durée → CSV, indicateurs |
 | `legacy/` | Ancienne application R Shiny (référence) |
 
@@ -43,18 +43,18 @@ Tous les visiteurs passent par l'unique IP du relais, et conso.boris.sh bloque l
 - **Cache** : 7 jours pour une réponse complète, 4 h s'il manque des jours ou si la requête est refusée (4xx), 1 h pour une panne (5xx). Il vit dans la RAM du conteneur Railway et contient au plus 1 000 réponses (~15 Mo).
 - **Requêtes invalides** (PRM, dates, plus de 7 jours) refusées sans être transmises.
 
-De son côté, le site garde les jours déjà chargés et ne demande que ceux qui manquent. 30 jours se chargent donc en deux fois (21 jours, puis le reste le lendemain), et un appel par jour suffit ensuite.
+**Historique** (`server/historique.py`) : chaque courbe de charge reçue est gardée sur le volume, dans un fichier par couple PRM + token, chiffré avec une clé tirée de ce couple et jamais enregistrée. Le site le lit avec `GET /api/historique` et ne demande à conso.boris.sh que les jours qui manquent : 21 jours le premier jour, puis davantage à chaque visite. `DELETE /api/historique` l'efface. Un nouveau token ouvre un nouvel historique.
 
-`GET /api/budget?pointId=` donne les appels restants du jour. Le site les affiche et limite la durée proposée à ce qu'ils permettent.
+`GET /api/budget?pointId=` donne les appels restants du jour. Le site les affiche et propose une période en conséquence.
 
-Les compteurs survivent aux redémarrages si le service Railway a un volume (n'importe quel point de montage, détecté par `RAILWAY_VOLUME_MOUNT_PATH`). Sans volume, ils repartent à zéro. Le cache est toujours en mémoire. Les réglages sont dans la [documentation](https://elmetayer.github.io/conso_electrique/docs.html#relais).
+Les compteurs survivent aux redémarrages si le service Railway a un volume (n'importe quel point de montage, détecté par `RAILWAY_VOLUME_MOUNT_PATH`). Sans volume, ils repartent à zéro et l'historique est désactivé. Le cache des réponses est toujours en mémoire. Les réglages sont dans la [documentation](https://elmetayer.github.io/conso_electrique/docs.html#relais).
 
 ## Démarrage rapide
 
 ```bash
 cd web && npm install && npm run dev        # http://localhost:5173/?demo
 npm test                                     # tests JS (Vitest)
-cd ../server && python main.py               # relais local sur http://localhost:8787
+cd ../server && pip install -r requirements.txt && python main.py               # relais local sur http://localhost:8787
 python -m pytest                             # tests du relais
 cd ../python && pip install -e ".[dev]" && pytest
 ```

@@ -7,15 +7,20 @@ et consommation France réalisée (pour pondérer le prix moyen du marché),
 au pas de 15 min, lues sur ENTSO-E (`marche.py`) et mises en cache par mois, ainsi que
 `GET /api/desequilibre?debut=&fin=` : déséquilibre du système (MW) et prix des écarts publiés par RTE
 sur ENTSO-E (`reseau.py`, articles 17.1.H et 17.1.G), avec le même token et le même cache.
-Bibliothèque standard uniquement.
+Bibliothèque standard, et `cryptography` pour chiffrer l'historique.
+
+`historique.py` garde chaque courbe de charge reçue, dans un fichier par couple PRM + token du dossier
+`STATE_DIR/historique`, chiffré avec ce couple. `GET /api/historique?pointId=` (en-tête `Authorization: Bearer …`) donne
+les jours enregistrés, avec leurs mesures si l'on ajoute `&dateDebut=&dateFin=` ; `DELETE` efface l'historique.
 
 ```bash
+pip install -r requirements.txt
 python main.py                 # http://localhost:8787
 python -m pytest               # tests
 ```
 
 Variables d'environnement : `ALLOWED_ORIGINS`, `PRM_DAILY_LIMIT` (3), `IP_DAILY_LIMIT` (12), `GLOBAL_DAILY_LIMIT` (100),
-`STATE_DIR` (dossier des compteurs du jour ; par défaut le volume Railway, s'il existe), `MIN_INTERVAL` (2 s), `BLOCK_PAUSE_HOURS` (24), `CACHE_DAYS` (7), `RETRY_HOURS` (4), `CACHE_MAX_ENTRIES` (1000),
+`STATE_DIR` (dossier des compteurs du jour et des historiques ; par défaut le volume Railway, s'il existe), `API_MAX_DAYS` (730), `MIN_INTERVAL` (2 s), `BLOCK_PAUSE_HOURS` (24), `CACHE_DAYS` (7), `RETRY_HOURS` (4), `CACHE_MAX_ENTRIES` (1000),
 `ENTSOE_TOKEN` (token API ENTSO-E, active les prix de gros et `/api/desequilibre`),
 `MARKET_RATE_LIMIT` (60 mois/h/IP), `DESEQUILIBRE_CACHE_MIN` (10), `CO2_CACHE_MIN` (15), `PORT` (fourni par Railway).
 
