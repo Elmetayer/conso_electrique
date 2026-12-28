@@ -172,3 +172,71 @@ describe('plusieurs fichiers', () => {
     expect(mergeGroups(groupEntries(files.map((f) => ({ name: f.name, ...analyzeTables(f.tables) })))).result.points).toHaveLength(4);
   });
 });
+
+describe('courbe explicative (mode signal)', () => {
+  const signal = (text) => analyzeTables([{ name: '', rows: parseDelimited(text) }], { signal: true });
+  const values = (r) => r.result.points.map((p) => [p.t.toISOString().slice(0, 16), p.v]);
+  it('lit une température par jour, sans conversion ni doute', () => {
+    const r = signal('Date;Tmin;Tmax;Température moyenne (°C)\n18/11/2025;-2;4;1,5\n19/11/2025;-3;2;-0,5 °C\n20/11/2025;0;6;3');
+    expect(r.guess.doubts).toEqual([]);
+    expect(values(r)).toEqual([['2025-11-19T00:00', 1.5], ['2025-11-20T00:00', -0.5], ['2025-11-21T00:00', 3]]);
+    expect(describeResult(r.result)).toBe('3 mesures, une par jour, heures de début recalées sur la fin de mesure');
+  });
+  it('lit une température horaire et demande la colonne si plusieurs conviennent', () => {
+    expect(values(signal('time,temperature_2m (°C)\n2025-11-18T00:00,3.2\n2025-11-18T01:00,3\n2025-11-18T02:00,2.8'))).toHaveLength(3);
+    expect(signal('Date;Humidité;Vent\n18/11/2025;80;12\n19/11/2025;70;20\n20/11/2025;75;9').guess.doubts).toEqual(['value']);
+  });
+  it('garde le refus des totaux journaliers pour une consommation', () => {
+    expect(() => analyze('Date;Consommation (kWh)\n18/11/2025;12\n19/11/2025;14\n20/11/2025;13')).toThrow(/totaux journaliers/);
+  });
+});
+
+describe("fichiers d'appareils et de capteurs", () => {
+  const T0 = Date.UTC(2026, 10, 1);
+  const at = (min) => new Date(T0 + min * 60_000).toISOString();
+  const lines = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('\n');
+  const kWh = ({ result: r }) => r.points.reduce((s, p) => s + p.v, 0) * r.step / 60_000;
+  const signal = (text) => analyzeTables([{ name: '', rows: parseDelimited(text) }], { signal: true });
+
+  it('convertit un index cumulé, remise à zéro comprise', () => {
+    const r = analyze(`Date;Compteur (kWh)\n${lines(200, (i) => `${at(i * 60).slice(0, 16)};${(i < 150 ? 1200 + i * 0.2 : (i - 150) * 0.2).toFixed(1)}`)}`);
+    expect(r.result.index).toBe(true);
+    expect(r.result.points[0]).toEqual({ t: new Date(T0 + 3_600_000), v: 200 });
+    expect(kWh(r)).toBeCloseTo(198 * 0.2);
+  });
+  it("ne prend pas pour un index un appareil qui sert une seule fois", () => {
+    const r = analyze(`Date;Énergie (kWh)\n${lines(300, (i) => `${at(i * 60).slice(0, 16)};${i === 100 ? 1.5 : 0}`)}`);
+    expect(r.result.index).toBe(false);
+    expect(kWh(r)).toBeCloseTo(1.5);
+  });
+  it("demande l'unité d'un index qui ne la donne pas", () => {
+    expect(analyze(`Date;Consommation\n${lines(48, (i) => `${at(i * 60).slice(0, 16)};${1200 + i}`)}`).guess.doubts).toEqual(['unit']);
+  });
+  it('tient la dernière valeur d’un capteur irrégulier, sauf quand il est indisponible', () => {
+    const rows = lines(40, (i) => `sensor.prise,${i % 2 ? '0.0' : '2000.0'},${at(i * 700 + (i % 2 ? 183 : 0)).replace('.000Z', '.123Z')}`);
+    const text = `entity_id,state,last_changed\n${rows}`;
+    const r = analyze(text);
+    expect(r.result).toMatchObject({ irregular: true, step: 10, unit: 'W' });
+    expect(kWh(r)).toBeCloseTo((20 * 883 * 2) / 60, 0);
+    // coupé une heure après le premier allumage
+    const cut = analyze(text.replace('sensor.prise,0.0', `sensor.prise,unavailable,${at(60)}\nsensor.prise,0.0`));
+    expect(kWh(r) - kWh(cut)).toBeCloseTo((823 * 2) / 60, 0);
+  });
+  it('refuse plusieurs capteurs et des énergies à pas irrégulier', () => {
+    expect(() => analyze(`entity_id,state,last_changed\n${lines(30, (i) => `sensor.${i % 2},${i},${at(i * 30)}`)}`)).toThrow(/plusieurs capteurs/);
+    expect(() => analyze(`Date;Énergie (kWh)\n${lines(40, (i) => `${at(i * 37 + (i * i) % 23)};${i % 3}`)}`)).toThrow(/instants irréguliers/);
+  });
+  it("garde un compteur dont le pas passe de 60 à 30 minutes", () => {
+    const text = `Horodate;Valeur\n${lines(48, (i) => `${at(i * 60)};${100 + (i % 5)}`)}\n${lines(96, (i) => `${at(48 * 60 + i * 30)};${200 + (i % 5)}`)}`;
+    expect(analyze(text).result).toMatchObject({ step: 30, irregular: false });
+  });
+  it('lit les dates Unix, compactes et américaines', () => {
+    const first = (r) => r.result.points[0].t.toISOString().slice(0, 16);
+    expect(first(analyze(`Timestamp,Power (W)\n${lines(48, (i) => `${T0 / 1000 + i * 1800 + 1800},${100 + (i % 7)}`)}`))).toBe('2026-11-01T01:30');
+    expect(first(analyze(`time,power\n${lines(48, (i) => `${T0 + i * 1_800_000},${100 + (i % 7)}`)}`))).toBe('2026-11-01T01:00');
+    expect(signal(`NUM_POSTE;AAAAMMJJ;RR;TN;TX;TM\n${lines(20, (i) => `69029001;202611${String(i + 1).padStart(2, '0')};0;1;9;${i}`)}`).result.points[3])
+      .toEqual({ t: new Date(Date.UTC(2026, 10, 5)), v: 3 });
+    expect(readWhen('11/18/2025 12:30 AM')).toMatchObject({ day: Date.UTC(2025, 10, 18), ms: 30 * 60_000 });
+    expect(readWhen('11/18/2025 1:00 PM').ms).toBe(13 * 3_600_000);
+  });
+});

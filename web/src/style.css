@@ -8,6 +8,7 @@
   --accent-ink: #ffffff;
   --ok: #15803d;
   --error: #b91c1c;
+  --part-1: #00b894; --part-2: #6a4ce2; --part-3: #f2a600; --part-heat: #f47230; --part-cool: #257de0; --part-rest: #c9c6bf;
   --radius: 10px;
   color-scheme: light dark;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -24,6 +25,7 @@
     --accent-ink: #1a1a1a;
     --ok: #4ade80;
     --error: #f87171;
+    --part-1: #00a888; --part-2: #9887ef; --part-3: #d28e05; --part-heat: #e76624; --part-cool: #338ced; --part-rest: #5b5953;
   }
 }
 * { box-sizing: border-box; }
@@ -213,6 +215,23 @@ label.inline input[type=number] { width: 6.5rem; flex: 0 0 6.5rem; }
 .compare-pair h4 i { width: 0.7rem; height: 0.7rem; border-radius: 2px; display: inline-block; }
 .compare-pair > div { overflow-x: auto; }
 .compare [hidden] { display: none !important; }
+
+/* ---------- Décomposition ---------- */
+.decompose h3 { font-size: 0.95rem; margin: 1rem 0 0.4rem; }
+.decompose > summary h3 { margin: 0; font-size: 1.05rem; }
+.decompose-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 0.6rem 0 0.9rem; }
+.decompose-inputs fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem 0.9rem 0.9rem; margin: 0; display: flex; flex-direction: column; gap: 0.7rem; }
+.decompose-inputs legend { font-weight: 600; font-size: 0.9rem; padding: 0 0.3rem; }
+.decompose-inputs input[type=file] { max-width: 100%; }
+.device-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.device-list:empty { display: none; }
+.device-list li { display: flex; align-items: center; gap: 0.5rem; }
+.device-list i { flex: none; width: 0.75rem; height: 0.75rem; border-radius: 2px; }
+.device-list input { flex: 1; min-width: 0; }
+.decompose .note-box { margin: 0.6rem 0; }
+.decompose .actions, .decompose .table-wrap { margin: 0.75rem 0; }
+.decompose .actions:not(:has(button:not([hidden]))) { display: none; }
+@media (max-width: 760px) { .decompose-inputs { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- Mobile ---------- */
 /* Un élément masqué le reste, même si une règle lui donne un display (label, .tariff-form…). */

@@ -566,6 +566,101 @@ export function compareProfileChart(profile, { width = 720, mode = 'kw', shareOf
   });
 }
 
+// ---------- Décomposition de la consommation ----------
+/** Couleurs des parts (voir :root dans style.css), vérifiées pour le daltonisme dans l'ordre d'empilement de stackOrder(). */
+export const PART_COLORS = { device: ['var(--part-1)', 'var(--part-2)', 'var(--part-3)'], heat: 'var(--part-heat)', cool: 'var(--part-cool)', signal: 'var(--part-heat)', rest: 'var(--part-rest)' };
+
+/** Du bas vers le haut : le reste, les appareils (du dernier au premier), puis les parts estimées. */
+function stackOrder(series) {
+  const list = series.map((s, i) => ({ ...s, i }));
+  return [...list.filter((s) => s.key === 'rest'), ...list.filter((s) => s.key === 'device').reverse(), ...list.filter((s) => s.key !== 'rest' && s.key !== 'device')];
+}
+function partsLegend(series) {
+  const div = document.createElement('div');
+  div.className = 'legend';
+  div.append(...series.map((s) => {
+    const span = document.createElement('span');
+    const i = document.createElement('i');
+    i.style.background = s.color;
+    span.append(i, s.name);
+    return span;
+  }));
+  return div;
+}
+const partsStack = (series, plot) => { const div = document.createElement('div'); div.append(partsLegend(series), plot); return div; };
+/** Infobulle : une ligne par part. Deux parts peuvent porter le même nom, d'où le tableau de textes. */
+const partsTitle = (heading, series, d, digits, unit) => [heading, ...series.map((s, i) => `${s.name} : ${fmtNum(d.values[i], digits)} ${unit}`),
+  `Total : ${fmtNum(d.values.reduce((a, v) => a + v, 0), digits)} ${unit}`].join('\n');
+
+/** Énergie moyenne par jour de chaque part, par jour, semaine ou mois. `data` = partsByPeriod(), `series` = [{ key, name, color }]. */
+export function partsPeriodChart(data, series, { width = 720, unit = 'day' } = {}) {
+  const w = Math.min(width, 960);
+  const end = (iso) => { const d = new Date(`${iso}T00:00:00Z`); if (unit === 'month') d.setUTCMonth(d.getUTCMonth() + 1); else d.setUTCDate(d.getUTCDate() + (unit === 'week' ? 7 : 1)); return d; };
+  const periods = data.map((d) => ({ ...d, x1: new Date(`${d.date}T00:00:00Z`), x2: end(d.date) }));
+  // au-delà de deux mois : graduations au 1er du mois, éclaircies selon la largeur
+  const months = [];
+  for (let d = new Date(periods[0].x1); d < periods.at(-1).x2; d.setUTCDate(d.getUTCDate() + 1)) if (d.getUTCDate() === 1) months.push(new Date(d));
+  const every = Math.max(1, Math.ceil(months.length / Math.max(2, Math.floor(w / 75))));
+  const ticks = unit === 'day' ? Math.max(2, Math.floor(w / 110)) : months.filter((_, i) => i % every === 0);
+  const long = stackOrder(series).flatMap((s) => periods.map((d) => ({ x1: d.x1, x2: d.x2, v: d.values[s.i], color: s.color })));
+  const heading = (d) => (unit === 'day' ? fmtDay(d.date) : `${unit === 'week' ? `Semaine du ${fmtDay(d.date)}` : fmtMonth(d.date.slice(0, 7))} (${d.days} jour${d.days > 1 ? 's' : ''})`);
+  const tips = periods.map((d) => ({ x: new Date((+d.x1 + +d.x2) / 2), y: d.values.reduce((s, v) => s + Math.max(0, v), 0), text: partsTitle(heading(d), series, d, 1, unit === 'day' ? 'kWh' : 'kWh/jour') }));
+  return partsStack(series, Plot.plot({
+    width: w, height: 260, marginLeft: 48, marginRight: PAIR_MARGIN_RIGHT,
+    x: { type: 'utc', label: null, domain: [periods[0].x1, periods.at(-1).x2], ticks, tickFormat: (d) => (unit === 'day' ? `${d.getUTCDate()} ${MONTHS_SHORT[d.getUTCMonth()]}` : `${MONTHS_SHORT[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}`) },
+    y: { label: 'kWh par jour', grid: true },
+    marks: [
+      Plot.rectY(long, Plot.stackY({ x1: 'x1', x2: 'x2', y: 'v', fill: 'color', insetLeft: 0.5, insetRight: 0.5 })),
+      Plot.ruleY([0]),
+      Plot.tip(tips, Plot.pointerX({ x: 'x', y: 'y', title: 'text' })),
+    ],
+    color: { type: 'identity' },
+  }));
+}
+
+/** Journée moyenne : puissance de chaque part, par créneau. `data` = partsBySlot(). */
+export function partsProfileChart(data, series, { width = 720 } = {}) {
+  const step = data[0].step;
+  const long = stackOrder(series).flatMap((s) => data.map((d) => ({ x1: (d.slot * step) / 60, x2: ((d.slot + 1) * step) / 60, v: d.values[s.i], color: s.color })));
+  const tips = data.map((d) => ({ x: ((d.slot + 0.5) * step) / 60, y: d.values.reduce((s, v) => s + Math.max(0, v), 0), text: partsTitle(slotTip(d), series, d, 2, 'kW') }));
+  return partsStack(series, Plot.plot({
+    width: Math.min(width, 960), height: 240, marginLeft: 48, marginRight: PAIR_MARGIN_RIGHT,
+    x: { domain: [0, 24], label: null, ticks: [0, 3, 6, 9, 12, 15, 18, 21, 24], tickFormat: (h) => `${h}h` },
+    y: { label: 'kW moyen', grid: true, tickFormat: (v) => fmtNum(v, 1) },
+    marks: [
+      Plot.rectY(long, Plot.stackY({ x1: 'x1', x2: 'x2', y: 'v', fill: 'color', insetLeft: 0.5, insetRight: 0.5 })),
+      Plot.ruleY([0]),
+      Plot.tip(tips, Plot.pointerX({ x: 'x', y: 'y', title: 'text' })),
+    ],
+    color: { type: 'identity' },
+  }));
+}
+
+/** Énergie de chaque jour selon le signal, et relation estimée. `model` = celui de decompose(). */
+export function signalScatter(scatter, model, { width = 720, temperature = true } = {}) {
+  const xs = scatter.map((d) => d.x);
+  const lo = Math.min(...xs); const hi = Math.max(...xs);
+  const { fit, problem } = model;
+  let line = [];
+  if (!problem && temperature) {
+    const at = (T) => fit.base + (fit.heat ? fit.heat.slope * Math.max(0, fit.heat.limit - T) : 0) + (fit.cool ? fit.cool.slope * Math.max(0, T - fit.cool.limit) : 0);
+    line = [lo, fit.heat?.limit, fit.cool?.limit, hi].filter((x) => x != null && x >= lo && x <= hi).sort((a, b) => a - b).map((x) => ({ x, y: at(x) }));
+  } else if (!problem) { // pente estimée à heure égale, passant par le jour moyen
+    const mean = (k) => scatter.reduce((s, d) => s + d[k], 0) / scatter.length;
+    line = [lo, hi].map((x) => ({ x, y: mean('kWh') + fit.slope * 0.024 * (x - mean('x')) }));
+  }
+  return Plot.plot({
+    width: Math.min(width, 640), height: 280, marginLeft: 48,
+    x: { label: temperature ? 'Température moyenne du jour (°C)' : 'Signal, moyenne du jour', grid: true, nice: true },
+    y: { label: 'kWh par jour', grid: true, zero: true },
+    marks: [
+      Plot.ruleY([0]),
+      Plot.dot(scatter, { x: 'x', y: 'kWh', r: 3.5, fill: 'var(--muted)', fillOpacity: 0.55, title: (d) => `${fmtDay(d.date)}\n${temperature ? `${fmtNum(d.x, 1)} °C` : `Signal : ${fmtNum(d.x, 2)}`}\n${fmtNum(d.kWh, 1)} kWh`, tip: true }),
+      Plot.line(line, { x: 'x', y: 'y', stroke: PART_COLORS.heat, strokeWidth: 2.5 }),
+    ],
+  });
+}
+
 export function placeholder(message) {
   const div = document.createElement('div');
   div.className = 'placeholder';
