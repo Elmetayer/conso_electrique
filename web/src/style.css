@@ -158,6 +158,8 @@ label.inline input[type=number] { width: 6.5rem; flex: 0 0 6.5rem; }
 .legend { display: flex; flex-wrap: wrap; gap: 0.35rem 0.9rem; font-size: 0.8rem; color: var(--muted); margin: 0.2rem 0 0.4rem; }
 .legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
 .legend i { width: 0.75rem; height: 0.75rem; border-radius: 2px; display: inline-block; }
+.legend i.round { width: 0.65rem; height: 0.65rem; border-radius: 50%; }
+.legend i.ring { border: 2px solid; }
 .table-wrap { overflow-x: auto; }
 .table-wrap table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
 .table-wrap th { text-align: left; font-weight: 500; color: var(--muted); font-size: 0.8rem; padding: 0.35rem 0.5rem; }

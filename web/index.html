@@ -173,6 +173,14 @@
           <p class="market-note">Deux signaux publiés par RTE : <strong>Ecowatt</strong> (par heure : vert, orange si le système est tendu, rouge s'il est très tendu) et le <strong>déséquilibre du système</strong> (écart entre production et consommation, en MW). Une demi-heure est « en tension » si Ecowatt est orange ou rouge, ou si le déficit dépasse le seuil.</p>
           <p class="market-note" data-tension-note></p>
           <div class="kpis" data-tension-kpis></div>
+          <h3>Heure du pic : toi et la France</h3>
+          <p class="market-note">Créneau où la consommation est la plus forte dans la journée moyenne de la période : la tienne, et celle de tout le pays (RTE éco2mix). <a href="docs.html#heure-du-pic">Comment est-ce calculé ?</a></p>
+          <div class="kpis" data-peak-kpis></div>
+          <div data-peak-days hidden>
+            <p class="market-note">Heure des deux pics, jour par jour :</p>
+            <div class="legend" aria-hidden="true"><span><i class="round" style="background:#c2410c"></i>ton pic du jour</span><span><i class="round ring" style="border-color:#2563eb"></i>pic national du même jour</span></div>
+            <div class="chart"></div>
+          </div>
           <div class="market-head">
             <h3>Chronologie</h3>
             <div class="inline-controls">
@@ -419,6 +427,14 @@
           <p class="market-note">Deux signaux publiés par RTE : <strong>Ecowatt</strong> (par heure : vert, orange si le système est tendu, rouge s'il est très tendu) et le <strong>déséquilibre du système</strong> (écart entre production et consommation, en MW). Une demi-heure est « en tension » si Ecowatt est orange ou rouge, ou si le déficit dépasse le seuil.</p>
           <p class="market-note" data-tension-note></p>
           <div class="kpis" data-tension-kpis></div>
+          <h3>Heure du pic : toi et la France</h3>
+          <p class="market-note">Créneau où la consommation est la plus forte dans la journée moyenne de la période : la tienne, et celle de tout le pays (RTE éco2mix). <a href="docs.html#heure-du-pic">Comment est-ce calculé ?</a></p>
+          <div class="kpis" data-peak-kpis></div>
+          <div data-peak-days hidden>
+            <p class="market-note">Heure des deux pics, jour par jour :</p>
+            <div class="legend" aria-hidden="true"><span><i class="round" style="background:#c2410c"></i>ton pic du jour</span><span><i class="round ring" style="border-color:#2563eb"></i>pic national du même jour</span></div>
+            <div class="chart"></div>
+          </div>
           <div class="market-head">
             <h3>Chronologie</h3>
             <div class="inline-controls">
@@ -530,7 +546,7 @@
   </main>
 
   <footer class="footer">
-    Données : <a href="https://conso.boris.sh" rel="noopener">Conso API</a> / Enedis ; prix day-ahead : <a href="https://transparency.entsoe.eu" rel="noopener">ENTSO-E Transparency Platform</a> ; Ecowatt : <a href="https://data.rte-france.com" rel="noopener">RTE (API data.rte-france.com)</a> ; déséquilibre du système et prix des écarts : RTE, publiés sur ENTSO-E ; intensité CO₂ : <a href="https://www.rte-france.com/eco2mix" rel="noopener">RTE éco2mix</a> ; températures : Weathernews France ; via <a href="https://odre.opendatasoft.com" rel="noopener">ODRÉ</a>. Vos données restent dans votre navigateur.
+    Données : <a href="https://conso.boris.sh" rel="noopener">Conso API</a> / Enedis ; prix day-ahead : <a href="https://transparency.entsoe.eu" rel="noopener">ENTSO-E Transparency Platform</a> ; Ecowatt : <a href="https://data.rte-france.com" rel="noopener">RTE (API data.rte-france.com)</a> ; déséquilibre du système et prix des écarts : RTE, publiés sur ENTSO-E ; intensité CO₂ et consommation nationale : <a href="https://www.rte-france.com/eco2mix" rel="noopener">RTE éco2mix</a> ; températures : Weathernews France ; via <a href="https://odre.opendatasoft.com" rel="noopener">ODRÉ</a>. Vos données restent dans votre navigateur.
   </footer>
   <!-- Bloc commun aux deux onglets, inséré par main.js après la comparaison -->
   <template id="decompose-template">

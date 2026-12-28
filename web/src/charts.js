@@ -1,5 +1,6 @@
 // Heatmaps de consommation avec Observable Plot (https://observablehq.com/plot/)
 import * as Plot from '@observablehq/plot';
+import { fmtDuration } from './peak.js';
 
 const DAYS31 = Array.from({ length: 31 }, (_, i) => i + 1);
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -383,6 +384,8 @@ export function capturedChart(rows, { width = 720 } = {}) {
 // ---------- Tension réseau ----------
 export const ECO_COLORS = { 0: '#15803d', 1: '#4ade80', 2: '#f59e0b', 3: '#b91c1c' };
 export const ECO_LABELS = { 0: 'vert (production décarbonée)', 1: 'vert', 2: 'orange', 3: 'rouge' };
+/** Pics de consommation : le sien et le pic national. */
+export const PEAK_COLORS = { mine: '#c2410c', national: '#2563eb' };
 const STATE_COLORS = { ok: '#d6d3d1', deficit: '#f59e0b', eco: '#b91c1c' };
 
 /**
@@ -438,6 +441,37 @@ export function tensionChart(points, { width = 720, threshold = 600, state } = {
   return div;
 }
 
+
+/**
+ * Heure du pic, jour par jour : un point plein pour le sien, un anneau pour le pic national (la forme double
+ * la couleur), reliés par un trait tant que les jours sont assez espacés. `daily` et `width` (durée du
+ * créneau, min) viennent de comparePeaks().
+ */
+export function peakDaysChart(daily, { width = 720, slot = 30 } = {}) {
+  const w = Math.min(width, 960);
+  const margin = { marginLeft: 44, marginRight: PAIR_MARGIN_RIGHT };
+  const data = daily.map((d) => ({ ...d, d: new Date(`${d.date}T12:00:00Z`), y1: (d.mine + slot / 2) / 60, y2: (d.national + slot / 2) / 60 }));
+  const first = new Date(`${daily[0].date}T00:00:00Z`);
+  const last = new Date(new Date(`${daily.at(-1).date}T00:00:00Z`).getTime() + 86_400_000);
+  const pxPerDay = (w - margin.marginLeft - margin.marginRight) / ((last - first) / 86_400_000);
+  const r = Math.min(4, Math.max(1.8, pxPerDay * 0.35));
+  const range = (min) => `${hhmm(min)} – ${hhmm(min + slot)}`;
+  const gap = ({ mine, national }) => (mine === national ? 'même créneau' : `${fmtDuration(Math.abs(mine - national))} ${mine > national ? 'après' : 'avant'}`);
+  return Plot.plot({
+    width: w, height: 260, ...margin,
+    x: { type: 'utc', label: null, domain: [first, last], ...(daily.length <= 10 ? { ticks: 'day', tickFormat: dayTick(w) }
+      : { ticks: w < NARROW ? 4 : 8, tickFormat: (d) => (daily.length > 120 ? `${MONTHS_SHORT[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}` : `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}`) }) },
+    y: { domain: [0, 24], ticks: [0, 6, 12, 18, 24], tickFormat: (h) => `${h}h`, label: null, grid: true },
+    marks: [
+      ...(pxPerDay >= 6 ? [Plot.ruleX(data, { x: 'd', y1: 'y1', y2: 'y2', stroke: '#a8a29e' })] : []),
+      Plot.dot(data, { x: 'd', y: 'y2', r: r + 1, stroke: PEAK_COLORS.national, strokeWidth: 1.5 }),
+      Plot.dot(data, { x: 'd', y: 'y1', r, fill: PEAK_COLORS.mine }),
+      Plot.tip(data, Plot.pointerX({ x: 'd', y: 'y1',
+        channels: { Jour: (d) => fmtDay(d.date), 'Ton pic': (d) => range(d.mine), 'Pic national': (d) => range(d.national), Écart: gap },
+        format: { x: false, y: false } })),
+    ],
+  });
+}
 
 // ---------- Simulateur de batterie ----------
 const CHG = '#3b82f6'; const DIS = '#ea580c'; const GRID = '#a8a29e';
