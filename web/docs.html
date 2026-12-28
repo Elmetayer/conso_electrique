@@ -175,36 +175,58 @@
       <h4>1. Retirer les appareils mesurés</h4>
       <p>La courbe de chaque appareil est ramenée au pas du compteur en faisant la moyenne de ses valeurs sur chaque créneau. Un créneau dont moins de la moitié est couverte est écarté. Une simple soustraction donne ensuite ce qu'il reste à expliquer. Rien n'est estimé à cette étape.</p>
       <h4>2. Avec une température : une droite sous un seuil</h4>
-      <p>On additionne ce reste jour par jour et on le compare à la température moyenne du jour. Au-dessus d'une certaine température, la consommation ne dépend plus du froid. En dessous, elle augmente à peu près de la même quantité à chaque degré perdu :</p>
+      <p>On additionne ce reste jour par jour et on place chaque jour sur un graphique, selon sa température moyenne. Trois nombres résument alors le nuage de points :</p>
+      <table>
+        <tr><th>Nombre</th><th>Ce qu'il veut dire</th></tr>
+        <tr><td><strong>Consommation hors chauffage</strong> (kWh par jour)</td><td>Ce que vous consommez en moyenne un jour où il ne fait pas assez froid pour chauffer : frigo, eau chaude, cuisson, éclairage, veille… C'est la partie plate de la droite. Elle n'a rien à voir avec l'option tarifaire « Base ».</td></tr>
+        <tr><td><strong>Seuil</strong> (°C)</td><td>La température extérieure en dessous de laquelle la consommation se met à monter.</td></tr>
+        <tr><td><strong>Pente</strong>, ou gradient (kWh par jour et par degré)</td><td>Ce que chaque degré de moins sous le seuil ajoute à la consommation du jour. Elle dépend surtout de l'isolation, de la surface et du type de chauffage.</td></tr>
+      </table>
       <figure class="doc-figure">
         <svg viewBox="0 0 480 235" role="img" aria-labelledby="fig-temp">
-          <title id="fig-temp">Consommation du jour selon la température : 30 kWh à 6 °C, puis une droite qui descend jusqu'à 10 kWh à 16 °C et reste plate au-delà.</title>
-          <path d="M50 190 L50 176 L50 40 L300 140 L450 140 L450 190 Z" fill="var(--part-rest)" fill-opacity="0.35" />
+          <title id="fig-temp">Six jours placés selon leur température, et la droite retenue : 30 kWh à 6 °C, 10 kWh à 16 °C, puis plate au-delà. Des traits verticaux montrent l'écart entre chaque jour et la droite.</title>
+          <path d="M50 190 L50 140 L450 140 L450 190 Z" fill="var(--part-rest)" fill-opacity="0.35" />
           <path d="M50 40 L300 140 L50 140 Z" fill="var(--part-heat)" fill-opacity="0.35" />
           <path d="M50 40 L300 140 L450 140" fill="none" stroke="var(--part-heat)" stroke-width="2.5" />
-          <path d="M50 140 L300 140" stroke="currentColor" stroke-dasharray="4 3" stroke-opacity="0.6" />
-          <path d="M300 140 L300 190" stroke="currentColor" stroke-dasharray="4 3" stroke-opacity="0.6" />
+          <path d="M50 140 L300 140 M300 140 L300 190" stroke="currentColor" stroke-dasharray="4 3" stroke-opacity="0.6" />
           <path d="M50 20 L50 190 L455 190" fill="none" stroke="currentColor" stroke-opacity="0.6" />
+          <g stroke="currentColor" stroke-width="1.5"><path d="M50 35 V40" /><path d="M100 70 V60" /><path d="M175 90 V90" /><path d="M250 105 V120" /><path d="M350 145 V140" /><path d="M400 145 V140" /></g>
+          <g fill="currentColor"><circle cx="50" cy="35" r="4" /><circle cx="100" cy="70" r="4" /><circle cx="175" cy="90" r="4" /><circle cx="250" cy="105" r="4" /><circle cx="350" cy="145" r="4" /><circle cx="400" cy="145" r="4" /></g>
           <g fill="currentColor" font-size="13">
-            <text x="44" y="44" text-anchor="end">30</text><text x="44" y="144" text-anchor="end">10</text><text x="44" y="194" text-anchor="end">0</text>
+            <text x="40" y="44" text-anchor="end">30</text><text x="40" y="144" text-anchor="end">10</text><text x="40" y="194" text-anchor="end">0</text>
             <text x="50" y="13" text-anchor="middle">kWh</text>
             <text x="50" y="207" text-anchor="middle">6 °C</text><text x="300" y="207" text-anchor="middle">seuil : 16 °C</text><text x="450" y="207" text-anchor="middle">22 °C</text>
-            <text x="75" y="118">lié au froid</text><text x="75" y="169">reste</text>
+            <text x="75" y="127">lié au froid</text><text x="75" y="169">hors chauffage : 10 kWh par jour</text>
             <text x="250" y="230" text-anchor="middle">température moyenne du jour</text>
           </g>
         </svg>
+        <figcaption>Un point par jour. Trait vertical : l'écart entre ce jour et la droite.</figcaption>
       </figure>
-      <pre><code>énergie du jour = base + pente × (seuil − température)     si la température est sous le seuil
-énergie du jour = base                                     sinon</code></pre>
-      <p><strong>Exemple.</strong> Avec une base de 10 kWh, un seuil de 16 °C et une pente de 2 kWh par degré, une journée à 6 °C consomme 10 + 2 × (16 − 6) = 30 kWh : 20 kWh sont liés au froid et 10 kWh vont dans « Reste ». Une journée à 18 °C n'a aucune part liée au froid.</p>
+      <pre><code>Sous le seuil :
+  hors chauffage
+  + pente × (seuil − température)
+
+Au-dessus :
+  hors chauffage</code></pre>
+      <p><strong>Exemple.</strong> Avec 10 kWh hors chauffage, un seuil de 16 °C et une pente de 2 kWh par degré, une journée à 6 °C est à 10 degrés sous le seuil. La droite donne 10 + 2 × 10 = 30 kWh, dont 20 kWh liés au froid. Une journée à 18 °C n'a aucune part liée au froid.</p>
+      <h4 id="choix-pente">Comment la pente est choisie</h4>
+      <p>La pente n'est ni fixée d'avance ni tirée d'une moyenne nationale : elle vient de vos jours. Aucune droite ne passe exactement par tous les points. OptiWatt retient donc celle qui s'en écarte le moins : pour chaque jour, il mesure l'écart entre la consommation réelle et la droite, le met au carré, et cherche la droite dont le total est le plus petit (méthode des moindres carrés). La pente et la consommation hors chauffage sont trouvées ensemble.</p>
+      <p>Avec les six jours du schéma (31 kWh à 6 °C, 24 à 8 °C, 20 à 11 °C, 17 à 14 °C, 9 à 18 °C et 9 à 20 °C) et un seuil de 16 °C :</p>
+      <table>
+        <tr><th>Pente essayée</th><th>Hors chauffage, au mieux</th><th>Total des écarts au carré</th></tr>
+        <tr><td>1,5 kWh par degré</td><td>12,1 kWh</td><td>38</td></tr>
+        <tr><td><strong>2 kWh par degré</strong></td><td><strong>10 kWh</strong></td><td><strong>16, le plus petit</strong></td></tr>
+        <tr><td>2,5 kWh par degré</td><td>7,9 kWh</td><td>38</td></tr>
+      </table>
+      <p>En pratique, une formule donne directement la meilleure pente, sans essais successifs. Le carré évite que les écarts en plus et en moins se compensent, et donne plus de poids aux grands écarts.</p>
       <ul>
-        <li><strong>Base et pente</strong> sont celles qui passent au plus près de tous vos jours (méthode des moindres carrés). Seuls les jours ayant au moins 90 % de leurs mesures servent à les trouver.</li>
-        <li><strong>Le seuil</strong> est essayé de 10 à 20 °C, par demi-degré, à condition d'avoir au moins 5 jours de chaque côté. Celui qui colle le mieux aux données est gardé, sauf si vous l'imposez.</li>
-        <li><strong>La climatisation</strong> suit la même idée dans l'autre sens, avec un second seuil entre 20 et 27 °C au-dessus duquel la consommation remonte.</li>
-        <li><strong>L'heure de la journée</strong> : la température est connue par jour, mais la même droite est ensuite calculée pour chaque créneau (tous les 7 h – 7 h 30 ensemble, par exemple). C'est ce qui montre à quelles heures vous chauffez.</li>
+        <li><strong>Le seuil</strong>, lui, est bien essayé : de 10 à 20 °C, par demi-degré, à condition d'avoir au moins 5 jours de chaque côté. Pour chacun, OptiWatt calcule la meilleure droite, puis garde le seuil dont le total des écarts est le plus petit. Si vous imposez le seuil, seules la pente et la consommation hors chauffage sont cherchées.</li>
+        <li><strong>Les jours utilisés</strong> sont ceux qui ont au moins 90 % de leurs mesures.</li>
+        <li><strong>La climatisation</strong> suit la même idée dans l'autre sens, avec un second seuil entre 20 et 27 °C au-dessus duquel la consommation remonte. La partie plate est alors la consommation hors chauffage et hors climatisation.</li>
+        <li><strong>L'heure de la journée</strong> : la température est connue par jour, mais une pente est ensuite calculée de la même façon pour chaque créneau (tous les 7 h – 7 h 30 ensemble, par exemple). C'est ce qui montre à quelles heures vous chauffez.</li>
       </ul>
       <h4>3. Avec un autre signal : comparer des heures identiques</h4>
-      <p>Une consommation et un signal peuvent monter tous les soirs sans avoir de rapport. OptiWatt compare donc chaque créneau aux mêmes créneaux des autres jours : quand le signal est plus haut que d'habitude à cette heure-là, de combien la puissance dépasse-t-elle son habitude ?</p>
+      <p>Une consommation et un signal peuvent monter tous les soirs sans avoir de rapport. OptiWatt compare donc chaque créneau aux mêmes créneaux des autres jours : quand le signal est plus haut que d'habitude à cette heure-là, de combien la puissance dépasse-t-elle son habitude ? La pente est, là encore, celle qui laisse les plus petits écarts au carré : elle dit combien de watts s'ajoutent quand le signal augmente de 1.</p>
       <pre><code>écart de puissance = pente × écart du signal              (à heure égale)
 part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
       <p><strong>Exemple.</strong> À 19 h, vous consommez 500 W les soirs où le signal vaut 0 et 1 500 W ceux où il vaut 1. La pente est de 1 000 W : un soir où le signal vaut 1, 1 000 W lui sont attribués et 500 W restent dans « Reste ». Si le signal valait 1 tous les soirs, il n'y aurait rien à comparer, et OptiWatt le dirait.</p>

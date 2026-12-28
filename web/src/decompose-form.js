@@ -180,6 +180,8 @@ export function mountDecompose(root, { store, cache, getState, width, filePrefix
     const bits = [];
     if (fit.heat) bits.push(`Sous ${fmt(fit.heat.limit, 1)} °C, chaque degré de moins ajoute environ ${fmt(fit.heat.slope, 1)} kWh par jour.`);
     if (fit.cool) bits.push(`Au-dessus de ${fmt(fit.cool.limit, 1)} °C, chaque degré de plus ajoute environ ${fmt(fit.cool.slope, 1)} kWh par jour.`);
+    const without = fit.heat && fit.cool ? 'chauffage ni climatisation' : fit.heat ? 'chauffage' : 'climatisation';
+    bits.push(`Un jour sans ${without}, tu consommes environ ${fmt(fit.base, 1)} kWh${devices.length ? ', appareils mesurés déduits' : ''}.`);
     bits.push(`La température explique ${fmt(fit.r2 * 100)} % des variations d'un jour à l'autre.`);
     return {
       text: bits.join(' ') + partial,
