@@ -16,7 +16,8 @@ function day(iso, { peak, nat, step = 30, w = 3000 }) {
 describe('comparePeaks', () => {
   it('donne le créneau de chaque pic et le décalage', () => {
     const c = comparePeaks(day('2026-12-01', { peak: 20.5, nat: 19 }));
-    expect(c).toEqual({ width: 30, mine: { min: 1230, value: 3000 }, national: { min: 1140, value: 80_000 }, gap: 90, days: 1, closeDays: 0 });
+    expect(c).toEqual({ width: 30, mine: { min: 1230, value: 3000 }, national: { min: 1140, value: 80_000 }, gap: 90, days: 1, closeDays: 0,
+      daily: [{ date: '2026-12-01', mine: 1230, national: 1140 }] });
     expect(comparePeaks(day('2026-12-01', { peak: 8, nat: 19 })).gap).toBe(-660);
   });
   it('prend le décalage le plus court sur 24 heures', () => {
@@ -32,6 +33,7 @@ describe('comparePeaks', () => {
     ]);
     expect(c.mine.min).toBe(1200);
     expect([c.days, c.closeDays]).toEqual([3, 2]);
+    expect(c.daily.map((d) => [d.date.slice(8), d.mine, d.national])).toEqual([['01', 1200, 1140], ['02', 1200, 1140], ['03', 720, 1140]]);
   });
   it('ignore les mesures sans consommation nationale et les journées incomplètes', () => {
     const pts = [...day('2026-12-01', { peak: 19, nat: 19 }), ...day('2026-12-02', { peak: 3, nat: 19, w: 9000 }).map((p) => ({ ...p, nat: null })),

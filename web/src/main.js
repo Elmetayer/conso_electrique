@@ -3,7 +3,7 @@ import './style.css';
 import { aggregate, apiRange, isoDay, marginals, mergePoints, stepMinutes, summarize, toCsv } from './data.js';
 import { fetchBudget, fetchLoadCurve } from './api.js';
 import { addDays, missingChunks, pointsOf, reachableDays } from './days.js';
-import { COMPARE_COLORS, ECO_COLORS, ECO_LABELS, batteryProfileChart, compareProfileChart, batteryWeekChart, capturedChart, coverageChart, lifetimeChart, sweepChart, dailyCostChart, exportCsv, exportPng, exportSvg, fmtCo2, longHeatmap, monthHeatmap, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
+import { COMPARE_COLORS, ECO_COLORS, ECO_LABELS, batteryProfileChart, compareProfileChart, batteryWeekChart, capturedChart, coverageChart, lifetimeChart, sweepChart, dailyCostChart, exportCsv, exportPng, exportSvg, fmtCo2, longHeatmap, monthHeatmap, peakDaysChart, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
 import { demoPoints } from './demo.js';
 import { bindFileImport } from './import-form.js';
 import { mountDecompose } from './decompose-form.js';
@@ -11,7 +11,7 @@ import { keepAppAcrossPages } from './pages.js';
 import { compareProfile, comparePoints, demoPointsB } from './compare.js';
 import { coverageFlows, explainStrategy, periodCoverage, pointsBetween } from './battery.js';
 import { attachCo2, demoCo2, fetchCo2, summarizeCo2 } from './co2.js';
-import { CLOSE_MIN, comparePeaks, fetchNationalLoad } from './peak.js';
+import { CLOSE_MIN, comparePeaks, fetchNationalLoad, fmtDuration } from './peak.js';
 import { DEFAULT_THRESHOLD, attachTension, demoTension, fetchEcowatt, fetchImbalance, monthsBetween, summarizeTension, tensionState, topTension } from './tension.js';
 import { DEFAULT_RANGES, attachTariff, normalizeTariff, parseRanges, summarizeTariff } from './tariff.js';
 import { attachPrices, capturedBy, capturedUnit, compareOffer, demoLoads, demoPrices, fetchDayAhead, parseEuro, pointsIn, priceRange, summarizeMarket, weekWindows } from './prices.js';
@@ -312,6 +312,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
   const tensionNoteEl = panelEl.querySelector('[data-tension-note]');
   const tensionKpisEl = panelEl.querySelector('[data-tension-kpis]');
   const peakKpisEl = panelEl.querySelector('[data-peak-kpis]');
+  const peakDaysEl = panelEl.querySelector('[data-peak-days]');
   const tensionChartEl = panelEl.querySelector('[data-tension-chart]');
   const tensionTableEl = panelEl.querySelector('[data-tension-table]');
   const tensionWeekWrap = panelEl.querySelector('[data-tension-week-wrap]');
@@ -389,7 +390,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       ['Coût spot de ces heures', s.tensionCostShare == null ? '—' : `${fmt(s.tensionCost, 2)} €`,
         s.tensionCostShare == null ? 'prix de gros indisponibles' : `${fmt(s.tensionCostShare * 100)} % de la valorisation`],
     ]);
-    renderPeaks(comparePeaks(state.tension));
+    renderPeaks(comparePeaks(state.tension), width);
     const windows = weekWindows(pts);
     const long = windows.length > 1;
     tensionWeekWrap.hidden = !long;
@@ -401,18 +402,19 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
     renderTensionTable(topTension(pts, thr, 8, tensionSortEl.value), thr);
   }
 
-  /** Heure de son pic face à celle du pic national, sur la journée moyenne de la période. */
-  function renderPeaks(c) {
+  /** Heure de son pic face à celle du pic national : journée moyenne de la période, puis chaque jour. */
+  function renderPeaks(c, width) {
     const hm = (min) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
     const slot = ({ min }) => `${hm(min)}–${hm(min + c.width)}`;
-    const duration = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60}` : ''}`);
     const plural = (n) => `${n} jour${n > 1 ? 's' : ''}`;
     renderTiles(peakKpisEl, c ? [
       ['Ton pic', slot(c.mine), `${fmt(c.mine.value / 1000, 1)} kW en moyenne sur ce créneau`],
       ['Pic national', slot(c.national), `${fmt(c.national.value / 1000, 1)} GW en moyenne sur ce créneau`],
-      ['Ton pic par rapport au pic national', c.gap ? `${duration(Math.abs(c.gap))} ${c.gap > 0 ? 'après' : 'avant'}` : 'Même créneau',
-        c.days ? `pics du jour à ${duration(CLOSE_MIN)} près : ${plural(c.closeDays)} sur ${c.days}` : 'aucune journée complète à comparer'],
+      ['Ton pic par rapport au pic national', c.gap ? `${fmtDuration(Math.abs(c.gap))} ${c.gap > 0 ? 'après' : 'avant'}` : 'Même créneau',
+        c.days ? `pics du jour à ${fmtDuration(CLOSE_MIN)} près : ${plural(c.closeDays)} sur ${c.days}` : 'aucune journée complète à comparer'],
     ] : [['Ton pic par rapport au pic national', '—', 'consommation nationale indisponible ou courbe trop peu détaillée']]);
+    peakDaysEl.hidden = !(c?.days > 1); // un seul jour : les tuiles suffisent
+    if (!peakDaysEl.hidden) peakDaysEl.querySelector('.chart').replaceChildren(peakDaysChart(c.daily, { width, slot: c.width }));
   }
 
   function renderTensionTable(rows, thr) {
