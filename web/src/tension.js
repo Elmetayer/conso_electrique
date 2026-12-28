@@ -69,9 +69,10 @@ export function parseImbalance(json) {
  * Ajoute à chaque mesure :
  * - eco : pire signal Ecowatt des heures couvertes, null si le jour n'est pas archivé ;
  * - imb : déséquilibre moyen (MW) sur l'intervalle, null s'il manque ;
- * - isp : prix de règlement des écarts moyen (€/MWh) sur l'intervalle, null s'il manque.
+ * - isp : prix de règlement des écarts moyen (€/MWh) sur l'intervalle, null s'il manque ;
+ * - nat : consommation nationale moyenne (MW) sur l'intervalle, null si elle manque (voir peak.js).
  */
-export function attachTension(points, { hours = new Map(), imb = new Map(), isp = new Map(), step: imbStep = 15 } = {}) {
+export function attachTension(points, { hours = new Map(), imb = new Map(), isp = new Map(), step: imbStep = 15, load = new Map() } = {}) {
   const step = stepMinutes(points);
   const sub = imbStep * 60_000;
   return points.map((pt) => {
@@ -83,7 +84,7 @@ export function attachTension(points, { hours = new Map(), imb = new Map(), isp 
       if (v === undefined) { eco = null; break; }
       eco = Math.max(eco, v);
     }
-    return { ...pt, eco, imb: meanOver(imb, start, end, sub), isp: meanOver(isp, start, end, sub) };
+    return { ...pt, eco, imb: meanOver(imb, start, end, sub), isp: meanOver(isp, start, end, sub), nat: meanOver(load, start, end, 15 * 60_000) };
   });
 }
 
