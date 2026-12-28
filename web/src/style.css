@@ -101,7 +101,13 @@ button:disabled { opacity: 0.6; cursor: wait; }
 .doc nav.toc a:hover { color: var(--ink); }
 .doc article { max-width: 72ch; }
 .doc h1 { margin-top: 0; }
-.doc h2 { margin-top: 2.2rem; padding-top: 0.5rem; border-top: 1px solid var(--line); }
+.doc h2 { margin: 0; font-size: 1.25rem; }
+.doc h4 { margin: 1.3rem 0 0.4rem; }
+.doc-section, .doc h3[id] { scroll-margin-top: 4.5rem; }
+.doc-section > summary h2 { color: var(--ink); }
+.doc-section > summary:hover h2 { color: var(--accent); }
+.doc-figure { margin: 1rem 0; }
+.doc-figure svg { display: block; width: 100%; max-width: 480px; height: auto; }
 .doc code { background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 0.05rem 0.3rem; font-size: 0.88em; }
 .doc pre { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0.9rem; overflow-x: auto; font-size: 0.85rem; }
 .doc pre code { border: none; padding: 0; background: none; }

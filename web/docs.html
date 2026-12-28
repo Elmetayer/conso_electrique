@@ -25,6 +25,7 @@
         <li><a href="#api">Onglet « Ma consommation »</a></li>
         <li><a href="#csv">Onglet « Import d'un fichier »</a></li>
         <li><a href="#lecture">Lire les heatmaps</a></li>
+        <li><a href="#decomposer">Décomposer la consommation</a></li>
         <li><a href="#marche">Prix de gros</a></li>
         <li><a href="#tension">Tension réseau</a></li>
         <li><a href="#batterie">Simuler une batterie</a></li>
@@ -42,7 +43,10 @@
       <h1>Documentation</h1>
       <p>OptiWatt permet à chacun de visualiser la consommation électrique de son compteur Linky sous forme de <em>heatmaps</em> (jour × heure), pour repérer d'un coup d'œil les talons de consommation, les pics et les habitudes.</p>
 
-      <h2 id="principe">1. Principe</h2>
+      <div class="blocks-bar"><button type="button" class="ghost small" data-toggle-all aria-expanded="false">Tout déplier</button></div>
+
+      <details class="block doc-section" id="principe">
+      <summary><h2>1. Principe</h2></summary>
       <p>L'application est un site statique hébergé sur GitHub Pages. Elle s'appuie sur <a href="https://conso.boris.sh">Conso API</a> (conso.boris.sh), un service gratuit qui relaie les API officielles d'Enedis, et propose deux façons de charger des données :</p>
       <ul>
         <li><strong>Par l'API</strong> : la courbe de charge (puissance par pas de 30 min) des 1 à 30 derniers jours, avec votre PRM et votre token ;</li>
@@ -51,8 +55,10 @@
       <pre><code>Navigateur (GitHub Pages) ──► Relais Python (Railway) ──► conso.boris.sh ──► Enedis
         ▲
         └── import de fichier (traité localement, rien n'est envoyé)</code></pre>
+      </details>
 
-      <h2 id="token">2. Obtenir son token</h2>
+      <details class="block doc-section" id="token">
+      <summary><h2>2. Obtenir son token</h2></summary>
       <ol>
         <li>Rendez-vous sur <a href="https://conso.boris.sh">conso.boris.sh</a> et cliquez sur le bouton d'accès à votre espace Enedis.</li>
         <li>Connectez-vous à votre compte Enedis et <strong>autorisez le partage</strong> de vos données (consommation, courbe de charge).</li>
@@ -60,8 +66,10 @@
         <li>Votre <strong>PRM</strong> (ou PDL) est l'identifiant à 14 chiffres de votre compteur : il figure sur votre facture et dans votre espace client Enedis, et s'affiche sur l'écran du Linky (touche +).</li>
       </ol>
       <p class="callout">La collecte de la courbe de charge doit être activée dans votre espace client Enedis (« Gérer l'accès à mes données »). Sans cela, l'API ne renvoie rien pour les mesures au pas de 30 minutes.</p>
+      </details>
 
-      <h2 id="api">3. Onglet « Ma consommation »</h2>
+      <details class="block doc-section" id="api">
+      <summary><h2>3. Onglet « Ma consommation »</h2></summary>
       <table>
         <tr><th>Champ</th><th>Rôle</th></tr>
         <tr><td>PRM</td><td>Identifiant à 14 chiffres du compteur.</td></tr>
@@ -71,11 +79,13 @@
         <tr><td>Agrégation par case</td><td>Façon de regrouper les mesures qui tombent dans une même case. Au pas d'1 heure, une case contient deux mesures de 30 min : <em>Maximum</em> fait ressortir les pics, <em>Moyenne</em> reflète l'énergie consommée. Au pas de 30 minutes, une case ne contient qu'une mesure Linky : le choix est alors grisé, faute de mesures à regrouper (sauf si un fichier importé a un pas plus fin, de 10 ou 15 min).</td></tr>
         <tr><td>Nombre de jours / Jusqu'au</td><td>Période demandée : les N jours qui précèdent la date choisie (exclue). Les données de la veille sont disponibles chaque matin.</td></tr>
         <tr><td>Mémoriser</td><td>Enregistre le PRM et le token dans le stockage local de ce navigateur uniquement.</td></tr>
-        <tr><td>Paramètres avancés</td><td>URL du relais (voir <a href="#relais">§ 11</a>). Pré-remplie avec le relais officiel : n'y touchez que si vous utilisez votre propre relais.</td></tr>
+        <tr><td>Paramètres avancés</td><td>URL du relais (voir <a href="#relais">§ 12</a>). Pré-remplie avec le relais officiel : n'y touchez que si vous utilisez votre propre relais.</td></tr>
       </table>
       <p>Le résultat affiche trois indicateurs (période, énergie consommée, pic de puissance) et la heatmap. Les boutons <strong>PNG</strong>, <strong>SVG</strong> et <strong>Données CSV</strong> permettent d'exporter le graphique ou les mesures brutes, au même format que l'espace client Enedis : le fichier est donc réimportable dans l'onglet « Import ».</p>
+      </details>
 
-      <h2 id="csv">4. Onglet « Import d'un fichier »</h2>
+      <details class="block doc-section" id="csv">
+      <summary><h2>4. Onglet « Import d'un fichier »</h2></summary>
       <ol>
         <li>Dans votre <a href="https://mon-compte-particulier.enedis.fr">espace client Enedis</a>, ouvrez « Suivre mes mesures », choisissez la <strong>courbe de charge</strong> et la période voulue, puis téléchargez les données (Excel ou CSV).</li>
         <li>Importez le fichier dans OptiWatt, tel quel : CSV, texte, Excel (<code>.xlsx</code>) ou archive <code>.zip</code>. OptiWatt repère les colonnes par leur titre et leur contenu, quel que soit leur ordre, puis affiche ce qu'il a compris : nombre de mesures, pas de temps, unité.
@@ -95,8 +105,10 @@
         <li>Choisissez le pas de temps (1 heure ou 30 minutes) et l'agrégation, comme pour l'onglet API (§ 3). Ils s'appliquent aux deux vues.</li>
       </ol>
       <p>Le bouton « Charger des données d'exemple » génère une année fictive pour tester l'outil sans compte Enedis.</p>
+      </details>
 
-      <h2 id="lecture">5. Lire les heatmaps</h2>
+      <details class="block doc-section" id="lecture">
+      <summary><h2>5. Lire les heatmaps</h2></summary>
       <ul>
         <li><strong>Couleur</strong> : plus la case est foncée, plus la puissance appelée est forte. L'échelle va de 0 au plafond choisi.</li>
         <li><strong>Bande nocturne régulière</strong> (par ex. 1 h–4 h) : souvent le chauffe-eau asservi aux heures creuses.</li>
@@ -138,12 +150,14 @@
       </table>
       <p><strong>En CO₂.</strong> Le bouton <strong>Consommation (W, kWh) / CO₂ (g)</strong> est repris au-dessus de la comparaison ; les deux boutons sont liés. Les trois vues et les chiffres clés passent alors en grammes ou kilogrammes de CO₂ (voir <a href="#co2">ci-dessus</a>), et l'intensité moyenne de chaque compteur (g/kWh) indique lequel consomme aux heures les moins carbonées. L'agrégation et le plafond ne s'appliquent pas en CO₂.</p>
       <p>Comme pour A, les données de B restent dans votre navigateur ; elles ne sont gardées que le temps de la session.</p>
+      </details>
 
-      <h3 id="decomposer">Décomposer la consommation</h3>
+      <details class="block doc-section" id="decomposer">
+      <summary><h2>6. Décomposer la consommation</h2></summary>
       <p>Le bloc « Décomposer la consommation » répartit l'énergie entre plusieurs parts. Deux entrées, à utiliser seules ou ensemble :</p>
       <table>
         <tr><th>Entrée</th><th>Ce qu'OptiWatt en fait</th></tr>
-        <tr><td><strong>Appareils mesurés</strong> (trois au plus)</td><td>Un fichier de courbe de charge par appareil : prise connectée, sous-compteur, borne de recharge… Même lecture que l'<a href="#csv">import</a> (CSV, Excel ou ZIP, plusieurs fichiers, choix des colonnes en cas de doute). Un index cumulé en kWh et l'historique irrégulier d'un capteur (Home Assistant) sont convertis en puissance. Elle est ramenée au pas du compteur, puis <strong>soustraite</strong> du total. Seules les mesures communes à toutes les courbes comptent.</td></tr>
+        <tr><td><strong>Appareils mesurés</strong> (trois au plus)</td><td>Un fichier de courbe de charge par appareil : prise connectée, sous-compteur, borne de recharge… Même lecture que l'<a href="#csv">import</a> (CSV, Excel ou ZIP, plusieurs fichiers, choix des colonnes en cas de doute). Un index cumulé en kWh et l'historique irrégulier d'un capteur (Home Assistant) sont convertis en puissance. La courbe est ramenée au pas du compteur, puis <strong>soustraite</strong> du total. Seules les mesures communes à toutes les courbes comptent.</td></tr>
         <tr><td><strong>Température</strong></td><td>Moyenne quotidienne de votre département, ou votre propre fichier. OptiWatt cherche le seuil sous lequel la consommation du jour augmente (chauffage) et, si c'est net, celui au-dessus duquel elle augmente (climatisation) : c'est la méthode des degrés-jours. Vous pouvez aussi imposer le seuil de chauffage.</td></tr>
         <tr><td><strong>Autre signal</strong></td><td>Un fichier avec une date et une valeur, sans unité particulière : présence, durée de marche, production, autre compteur… OptiWatt mesure de combien la puissance augmente avec le signal, <em>à heure de la journée égale</em>, et compte la part du signal à partir de son niveau le plus bas (1<sup>er</sup> centile).</td></tr>
       </table>
@@ -155,7 +169,56 @@
         <li><strong>Source des températures</strong> : <a href="https://odre.opendatasoft.com/explore/dataset/temperature-quotidienne-departementale/" rel="noopener">Weathernews France, sur ODRÉ</a>, d'après les stations officielles, depuis 2018. Seuls le département et les dates sont transmis. Le jeu est mis à jour <strong>au début de chaque mois</strong> : pour les dernières semaines, donc souvent dans l'onglet « Ma consommation », importez un fichier de température.</li>
       </ul>
 
-      <h2 id="marche">6. Valoriser sa consommation au prix de gros</h2>
+      <h3 id="calcul-decomposition">Comment la part expliquée est calculée</h3>
+      <p>Tout part de votre consommation, au pas du compteur (30 minutes en général). Le calcul se fait dans votre navigateur, en trois temps :</p>
+      <pre><code>consommation = appareils mesurés + part liée à la courbe explicative + reste</code></pre>
+      <h4>1. Retirer les appareils mesurés</h4>
+      <p>La courbe de chaque appareil est ramenée au pas du compteur en faisant la moyenne de ses valeurs sur chaque créneau. Un créneau dont moins de la moitié est couverte est écarté. Une simple soustraction donne ensuite ce qu'il reste à expliquer. Rien n'est estimé à cette étape.</p>
+      <h4>2. Avec une température : une droite sous un seuil</h4>
+      <p>On additionne ce reste jour par jour et on le compare à la température moyenne du jour. Au-dessus d'une certaine température, la consommation ne dépend plus du froid. En dessous, elle augmente à peu près de la même quantité à chaque degré perdu :</p>
+      <figure class="doc-figure">
+        <svg viewBox="0 0 480 235" role="img" aria-labelledby="fig-temp">
+          <title id="fig-temp">Consommation du jour selon la température : 30 kWh à 6 °C, puis une droite qui descend jusqu'à 10 kWh à 16 °C et reste plate au-delà.</title>
+          <path d="M50 190 L50 176 L50 40 L300 140 L450 140 L450 190 Z" fill="var(--part-rest)" fill-opacity="0.35" />
+          <path d="M50 40 L300 140 L50 140 Z" fill="var(--part-heat)" fill-opacity="0.35" />
+          <path d="M50 40 L300 140 L450 140" fill="none" stroke="var(--part-heat)" stroke-width="2.5" />
+          <path d="M50 140 L300 140" stroke="currentColor" stroke-dasharray="4 3" stroke-opacity="0.6" />
+          <path d="M300 140 L300 190" stroke="currentColor" stroke-dasharray="4 3" stroke-opacity="0.6" />
+          <path d="M50 20 L50 190 L455 190" fill="none" stroke="currentColor" stroke-opacity="0.6" />
+          <g fill="currentColor" font-size="13">
+            <text x="44" y="44" text-anchor="end">30</text><text x="44" y="144" text-anchor="end">10</text><text x="44" y="194" text-anchor="end">0</text>
+            <text x="50" y="13" text-anchor="middle">kWh</text>
+            <text x="50" y="207" text-anchor="middle">6 °C</text><text x="300" y="207" text-anchor="middle">seuil : 16 °C</text><text x="450" y="207" text-anchor="middle">22 °C</text>
+            <text x="75" y="118">lié au froid</text><text x="75" y="169">reste</text>
+            <text x="250" y="230" text-anchor="middle">température moyenne du jour</text>
+          </g>
+        </svg>
+      </figure>
+      <pre><code>énergie du jour = base + pente × (seuil − température)     si la température est sous le seuil
+énergie du jour = base                                     sinon</code></pre>
+      <p><strong>Exemple.</strong> Avec une base de 10 kWh, un seuil de 16 °C et une pente de 2 kWh par degré, une journée à 6 °C consomme 10 + 2 × (16 − 6) = 30 kWh : 20 kWh sont liés au froid et 10 kWh vont dans « Reste ». Une journée à 18 °C n'a aucune part liée au froid.</p>
+      <ul>
+        <li><strong>Base et pente</strong> sont celles qui passent au plus près de tous vos jours (méthode des moindres carrés). Seuls les jours ayant au moins 90 % de leurs mesures servent à les trouver.</li>
+        <li><strong>Le seuil</strong> est essayé de 10 à 20 °C, par demi-degré, à condition d'avoir au moins 5 jours de chaque côté. Celui qui colle le mieux aux données est gardé, sauf si vous l'imposez.</li>
+        <li><strong>La climatisation</strong> suit la même idée dans l'autre sens, avec un second seuil entre 20 et 27 °C au-dessus duquel la consommation remonte.</li>
+        <li><strong>L'heure de la journée</strong> : la température est connue par jour, mais la même droite est ensuite calculée pour chaque créneau (tous les 7 h – 7 h 30 ensemble, par exemple). C'est ce qui montre à quelles heures vous chauffez.</li>
+      </ul>
+      <h4>3. Avec un autre signal : comparer des heures identiques</h4>
+      <p>Une consommation et un signal peuvent monter tous les soirs sans avoir de rapport. OptiWatt compare donc chaque créneau aux mêmes créneaux des autres jours : quand le signal est plus haut que d'habitude à cette heure-là, de combien la puissance dépasse-t-elle son habitude ?</p>
+      <pre><code>écart de puissance = pente × écart du signal              (à heure égale)
+part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
+      <p><strong>Exemple.</strong> À 19 h, vous consommez 500 W les soirs où le signal vaut 0 et 1 500 W ceux où il vaut 1. La pente est de 1 000 W : un soir où le signal vaut 1, 1 000 W lui sont attribués et 500 W restent dans « Reste ». Si le signal valait 1 tous les soirs, il n'y aurait rien à comparer, et OptiWatt le dirait.</p>
+      <h4>Ce que valent ces chiffres</h4>
+      <ul>
+        <li><strong>« Explique 80 % des variations »</strong> (le R²) : 100 % voudrait dire que la courbe suffit à prédire votre consommation, 0 % qu'elle n'apprend rien. Pour la température, on parle des variations d'un jour à l'autre ; pour un autre signal, des variations à heure égale.</li>
+        <li><strong>La marge « ± »</strong> est un intervalle à 95 %. Elle réunit l'incertitude sur la pente, élargie parce que deux jours voisins se ressemblent, et, pour le chauffage, celle sur le seuil.</li>
+        <li><strong>Une part n'est retenue que si elle est nette</strong> : sa pente doit dépasser 2,5 fois son incertitude (3,5 fois pour la climatisation). Sinon, tout reste dans « Reste ».</li>
+        <li><strong>Un reste parfois négatif</strong> : la part estimée est une moyenne. Un jour où vous avez moins chauffé que d'habitude, elle peut dépasser la consommation réelle. La borner fausserait le total, donc OptiWatt la laisse telle quelle.</li>
+      </ul>
+      </details>
+
+      <details class="block doc-section" id="marche">
+      <summary><h2>7. Valoriser sa consommation au prix de gros</h2></summary>
       <p>Le menu <strong>Grandeur affichée</strong> (dans les deux onglets) colore la heatmap selon :</p>
       <ul>
         <li><strong>Puissance (W)</strong> : l'affichage habituel ;</li>
@@ -188,12 +251,14 @@
       <p>Sous les indicateurs, la carte de chaleur (avec ses exports), les blocs « Prix de gros », « Tension réseau » et « Simuler une batterie » sont repliables : cliquez sur leur titre. Le bouton <strong>Tout replier</strong> (ou <strong>Tout déplier</strong>) agit sur tous les blocs à la fois. L'état de chaque bloc est gardé sur l'appareil et vaut pour les deux onglets.</p>
       <h3>Source et calcul</h3>
       <ul>
-        <li>Les prix viennent de la <a href="https://transparency.entsoe.eu" rel="noopener">plateforme de transparence ENTSO-E</a> (zone France), via le relais (voir <a href="#relais">§ 11</a>). Ils sont au pas de 15 minutes depuis octobre 2025, horaires avant. La consommation nationale vient de la même plateforme (« Actual Total Load », consommation réalisée).</li>
+        <li>Les prix viennent de la <a href="https://transparency.entsoe.eu" rel="noopener">plateforme de transparence ENTSO-E</a> (zone France), via le relais (voir <a href="#relais">§ 12</a>). Ils sont au pas de 15 minutes depuis octobre 2025, horaires avant. La consommation nationale vient de la même plateforme (« Actual Total Load », consommation réalisée).</li>
         <li>Une mesure Linky de 30 minutes reçoit la moyenne des deux quarts d'heure qu'elle couvre. Une mesure sans prix (jour pas encore publié, trou de données) est ignorée dans les calculs ; l'application indique alors la part des mesures valorisées.</li>
         <li>Les données d'exemple utilisent des prix fictifs.</li>
       </ul>
+      </details>
 
-      <h2 id="tension">7. Tension sur le réseau électrique</h2>
+      <details class="block doc-section" id="tension">
+      <summary><h2>8. Tension sur le réseau électrique</h2></summary>
       <p>Le bloc repliable <strong>Tension réseau</strong> croise votre courbe de charge avec deux signaux publiés par RTE :</p>
       <ul>
         <li><strong>Ecowatt</strong> : un signal par heure. Vert (0 ou 1, 0 quand la production est en plus largement décarbonée), orange (2, système tendu), rouge (3, système très tendu).</li>
@@ -211,12 +276,14 @@
       <h3>D'où viennent les données</h3>
       <ul>
         <li><strong>Ecowatt n'a pas d'historique public</strong> : RTE ne publie que le signal du jour et des jours suivants. Une tâche GitHub Actions (<code>.github/workflows/ecowatt.yml</code>) l'archive deux fois par jour dans des fichiers mensuels <code>ecowatt/AAAA-MM.json</code> de la branche <code>donnees</code> du dépôt. L'application les lit directement sur <code>raw.githubusercontent.com</code>, sans redéploiement. Les jours antérieurs à la mise en service de l'archive apparaissent en gris (« non archivé ») et ne comptent pas dans les indicateurs Ecowatt.</li>
-        <li><strong>Le déséquilibre et le prix des écarts</strong> sont publiés par RTE sur la plateforme de transparence ENTSO-E (« Total Imbalance Volumes », article 17.1.H, et « Imbalance Prices », article 17.1.G). Le relais les lit à la demande avec le même token que les prix de gros, et les garde en cache par mois (voir <a href="#relais">§ 11</a>).</li>
+        <li><strong>Le déséquilibre et le prix des écarts</strong> sont publiés par RTE sur la plateforme de transparence ENTSO-E (« Total Imbalance Volumes », article 17.1.H, et « Imbalance Prices », article 17.1.G). Le relais les lit à la demande avec le même token que les prix de gros, et les garde en cache par mois (voir <a href="#relais">§ 12</a>).</li>
         <li>Les données d'exemple utilisent des signaux fictifs.</li>
       </ul>
       <p class="callout">Mise en service : créer un compte sur le portail RTE data, s'abonner à l'API <em>Ecowatt</em> (v5) et créer une application pour obtenir un identifiant et un secret. Ecowatt : secrets GitHub <code>RTE_ECOWATT_ID</code> et <code>RTE_ECOWATT_SECRET</code>, puis lancer une première fois la tâche « Archive Ecowatt » à la main (onglet Actions). Le déséquilibre ne demande rien de plus que le token ENTSO-E des prix de gros.</p>
+      </details>
 
-      <h2 id="batterie">8. Simuler une batterie</h2>
+      <details class="block doc-section" id="batterie">
+      <summary><h2>9. Simuler une batterie</h2></summary>
       <p>Le bloc repliable <strong>Simuler une batterie</strong> estime ce qu'aurait rapporté une batterie domestique pilotée sur le prix spot, avec un contrat dont le prix suit le marché day-ahead. Il faut que les prix de gros soient chargés (bloc « Prix de gros »). Une <a href="algorithme.html">explication animée de l'algorithme</a> montre pas à pas comment il décide.</p>
       <h3>Paramètres</h3>
       <table>
@@ -238,17 +305,21 @@
       <h3>Résultats</h3>
       <p><strong>Valorisation à ton tarif.</strong> Si ton tarif est saisi (bloc « Prix de gros », rubrique « Mon tarif »), la simulation est faite deux fois : une stratégie optimisée sur le prix spot (avec réseau et taxes éventuels), et une stratégie optimisée sur ton tarif (TTC, donc sans frais de réseau ajoutés), qui s'applique à la charge comme à la décharge. Avec des heures creuses, la batterie se charge en heures creuses et restitue en heures pleines ; avec l'option base, le prix est le même à toute heure et la batterie ne rapporte rien (sauf réinjection). La réinjection éventuelle est payée au prix de la colonne : prix spot, ou ton tarif du créneau. Le bilan montre les deux colonnes côte à côte ; un sélecteur choisit la stratégie détaillée dans les tuiles, l'explication et les graphiques (le prix y est affiché en €/MWh : 0,1696 €/kWh = 169,6 €/MWh).</p>
       <p>Économie la première année et sur la durée de garantie, temps de retour, cycles, bilan détaillé, stratégie expliquée en clair, puis : une semaine type (prix, charge de la batterie, charges et décharges), la couverture de la consommation à chaque instant (part fournie par le réseau et par la batterie, recharge au-dessus), le profil moyen par créneau, l'économie cumulée année par année et, à la demande (bouton <em>Calculer</em>), l'économie selon la capacité. Le calcul tourne en arrière-plan : quelques secondes pour une année de données.</p>
+      </details>
 
-      <h2 id="limites">9. Limites et bon usage</h2>
+      <details class="block doc-section" id="limites">
+      <summary><h2>10. Limites et bon usage</h2></summary>
       <ul>
         <li>Les quotas Enedis (5 requêtes/s, 10 000 requêtes/h) sont partagés par <em>tous</em> les utilisateurs de Conso API. Les abus entraînent un blocage d'IP automatique, potentiellement définitif.</li>
-        <li>Enedis ne met à jour les données qu'<strong>une fois par jour</strong> : une requête quotidienne suffit. OptiWatt évite les appels inutiles à deux niveaux : votre navigateur garde les jours déjà chargés, et le relais a son propre cache (voir <a href="#relais">§ 11</a>).</li>
+        <li>Enedis ne met à jour les données qu'<strong>une fois par jour</strong> : une requête quotidienne suffit. OptiWatt évite les appels inutiles à deux niveaux : votre navigateur garde les jours déjà chargés, et le relais a son propre cache (voir <a href="#relais">§ 12</a>).</li>
         <li>La courbe de charge est limitée à <strong>7 jours par requête</strong>. Au-delà (jusqu'à 30 jours), l'application enchaîne les requêtes une par une, en partant des jours les plus récents, et ne demande que les jours qui manquent.</li>
         <li>Chaque PRM a droit à <strong>3 appels par jour</strong>, soit 21 jours de données. 30 jours se chargent donc en deux fois : relancez la même demande le lendemain, avec « Mémoriser » coché (ou l'onglet resté ouvert). Ensuite, un appel par jour suffit. Pour un historique plus long, utilisez l'import CSV ou <strong>Conso Downloader</strong>, l'extension Chrome recommandée par conso.boris.sh.</li>
         <li>Le plafond « kVA × 1000 » est une approximation : la puissance souscrite est apparente (VA), alors que la courbe de charge mesure une puissance active (W).</li>
       </ul>
+      </details>
 
-      <h2 id="confidentialite">10. Confidentialité</h2>
+      <details class="block doc-section" id="confidentialite">
+      <summary><h2>11. Confidentialité</h2></summary>
       <ul>
         <li>Les graphiques sont calculés dans votre navigateur. Les fichiers importés ne quittent pas votre appareil.</li>
         <li>Lors d'un appel à l'API, le PRM et le token transitent par le relais jusqu'à conso.boris.sh. Le relais :
@@ -261,8 +332,10 @@
         </li>
         <li>Si vous cochez « Mémoriser », le token et les mesures déjà chargées (100 jours au plus par PRM) sont conservés en clair dans le stockage local de votre navigateur. Décochez la case et relancez une demande pour les effacer. Ne l'activez pas sur un appareil partagé.</li>
       </ul>
+      </details>
 
-      <h2 id="relais">11. Le relais Python</h2>
+      <details class="block doc-section" id="relais">
+      <summary><h2>12. Le relais Python</h2></summary>
       <h3>Pourquoi un relais ?</h3>
       <p>Un navigateur n'autorise une page à lire la réponse d'un autre domaine que si ce domaine l'accepte explicitement (en-têtes CORS). conso.boris.sh n'envoie pas ces en-têtes, et une page hébergée sur <code>github.io</code> ne peut donc pas l'appeler directement. Le relais fait l'appel à sa place, côté serveur, et renvoie la réponse avec les bons en-têtes.</p>
       <p class="callout">Un premier relais hébergé sur Cloudflare Workers a été abandonné en novembre 2026 : conso.boris.sh bloque les adresses IP partagées de Cloudflare (page « Attention Required »). Le relais actuel tourne sur Railway, dont l'IP sortante est acceptée.</p>
@@ -340,8 +413,10 @@
 
       <h3>Limite connue</h3>
       <p>Le cache et les quotas réduisent fortement le risque, mais toutes les requêtes partent toujours de la même IP. Le plafond de 100 appels par jour est une estimation prudente : conso.boris.sh ne publie pas de seuil par IP. Railway ne garantit pas non plus que l'IP du relais lui soit réservée : un abus commis par un autre de ses clients pourrait la faire bloquer. La parade serait que chacun lance le relais sur sa propre machine (<code>python server/main.py</code>, puis <code>http://localhost:8787</code> comme URL du relais), pour que les appels partent de sa propre connexion.</p>
+      </details>
 
-      <h2 id="deploiement">12. Déployer sa propre instance</h2>
+      <details class="block doc-section" id="deploiement">
+      <summary><h2>13. Déployer sa propre instance</h2></summary>
       <h3>Le site (GitHub Pages)</h3>
       <ol>
         <li>Forkez le dépôt GitHub.</li>
@@ -361,16 +436,20 @@
         <li>Dans GitHub : <em>Settings → Secrets and variables → Actions → onglet Variables → New repository variable</em>. Nom : <code>VITE_PROXY_URL</code>, valeur : l'URL Railway, sans slash final.</li>
         <li>Relancez le workflow (<em>Actions → Run workflow</em>) : l'URL est intégrée au site à la construction, et le champ « URL du relais » sera pré-rempli pour tous les visiteurs.</li>
       </ol>
+      </details>
 
-      <h2 id="python">13. Outil Python (CLI)</h2>
+      <details class="block doc-section" id="python">
+      <summary><h2>14. Outil Python (CLI)</h2></summary>
       <p>Le dossier <code>python/</code> fournit le paquet <code>optiwatt</code>. Exécuté hors navigateur, il n'est pas concerné par le CORS : il récupère la courbe de charge sur une période longue, en la découpant en tranches de 7 jours espacées dans le temps, et produit un CSV directement importable dans l'application.</p>
       <pre><code>cd python
 pip install -e .
 export CONSO_TOKEN="xxx.yyy.zzz"
 optiwatt fetch --prm 12345678901234 --start 2026-10-01 --end 2026-11-01 -o octobre.csv
 optiwatt summary octobre.csv    # indicateurs dans le terminal</code></pre>
+      </details>
 
-      <h2 id="dev">14. Développement</h2>
+      <details class="block doc-section" id="dev">
+      <summary><h2>15. Développement</h2></summary>
       <table>
         <tr><th>Dossier</th><th>Contenu</th></tr>
         <tr><td><code>web/</code></td><td>Application (HTML/CSS/JS, <a href="https://vite.dev">Vite</a>, <a href="https://observablehq.com/plot/">Observable Plot</a>). <code>src/data.js</code> contient le parsing et l'agrégation, testés avec Vitest.</td></tr>
@@ -383,17 +462,19 @@ npm install
 npm run dev       # http://localhost:5173  (?demo pour charger l'exemple)
 npm test
 npm run build     # sortie dans web/dist</code></pre>
+      </details>
 
-      <h2 id="faq">15. FAQ / dépannage</h2>
+      <details class="block doc-section" id="faq">
+      <summary><h2>16. FAQ / dépannage</h2></summary>
       <dl>
         <dt><strong>« Token invalide ou sans accès à ce PRM »</strong></dt>
         <dd>Le token a expiré ou correspond à un autre compteur : refaites le consentement sur conso.boris.sh.</dd>
         <dt><strong>« L'appel direct est bloqué (CORS) »</strong></dt>
         <dd>Le champ « URL du relais » est vide : renseignez-le dans les paramètres avancés.</dd>
         <dt><strong>« Limite de 30 requêtes par heure atteinte »</strong></dt>
-        <dd>Votre connexion a déclenché 30 appels réels dans l'heure (voir <a href="#relais">§ 11</a>). Patientez : chaque appel cesse de compter une heure après avoir été fait.</dd>
+        <dd>Votre connexion a déclenché 30 appels réels dans l'heure (voir <a href="#relais">§ 12</a>). Patientez : chaque appel cesse de compter une heure après avoir été fait.</dd>
         <dt><strong>« Requête bloquée par le pare-feu de conso.boris.sh »</strong></dt>
-        <dd>conso.boris.sh refuse l'IP du relais. Ce n'est pas un problème de token. Il est inutile d'insister : utilisez l'import de fichier, ou lancez le relais sur votre machine (§ 11, « Limite connue »).</dd>
+        <dd>conso.boris.sh refuse l'IP du relais. Ce n'est pas un problème de token. Il est inutile d'insister : utilisez l'import de fichier, ou lancez le relais sur votre machine (§ 12, « Limite connue »).</dd>
         <dt><strong>« Le relais est injoignable »</strong></dt>
         <dd>Vérifiez l'URL, ou ouvrez <code>…/healthz</code> : le service Railway est peut-être en cours de redéploiement.</dd>
         <dt><strong>« Aucune donnée sur cette période »</strong></dt>
@@ -401,10 +482,11 @@ npm run build     # sortie dans web/dist</code></pre>
         <dt><strong>Le fichier importé n'est pas reconnu</strong></dt>
         <dd>Vérifiez qu'il s'agit bien de la courbe de charge (une mesure toutes les 60 minutes au plus), et non des index ou des consommations journalières. L'ancien format Excel <code>.xls</code> doit être enregistré en <code>.xlsx</code> ou en CSV.</dd>
       </dl>
+      </details>
     </article>
   </main>
 
   <footer class="footer">OptiWatt — projet open source.</footer>
-  <script type="module">import './src/style.css';</script>
+  <script type="module" src="/src/docs.js"></script>
 </body>
 </html>
