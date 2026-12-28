@@ -462,7 +462,7 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
 
       <details class="block doc-section" id="python">
       <summary><h2>14. Outil Python (CLI)</h2></summary>
-      <p>Le dossier <code>python/</code> fournit le paquet <code>optiwatt</code>. Exécuté hors navigateur, il n'est pas concerné par le CORS : il récupère la courbe de charge sur une période longue, en la découpant en tranches de 7 jours espacées dans le temps, et produit un CSV directement importable dans l'application.</p>
+      <p>Le dossier <code>python/</code> fournit le paquet <code>optiwatt</code>. Il s'exécute sur votre ordinateur, hors du navigateur. Il peut donc interroger conso.boris.sh directement, sans passer par le relais : la règle de sécurité qui rend celui-ci nécessaire (le CORS) n'existe que dans les navigateurs. Il récupère la courbe de charge sur une période longue, en la découpant en tranches de 7 jours espacées dans le temps, et produit un CSV directement importable dans l'application.</p>
       <pre><code>cd python
 pip install -e .
 export CONSO_TOKEN="xxx.yyy.zzz"
