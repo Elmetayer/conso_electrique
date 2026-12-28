@@ -82,9 +82,9 @@
       <div class="card result">
         <div class="kpis" data-kpis></div>
         <div class="blocks-bar" data-blocks-bar hidden>
-          <button type="button" class="ghost small" data-toggle-all aria-expanded="true">Tout replier</button>
+          <button type="button" class="ghost small" data-toggle-all aria-expanded="false">Tout déplier</button>
         </div>
-        <details class="block" data-block="heatmap" open>
+        <details class="block" data-block="heatmap">
           <summary><h3>Carte de chaleur</h3></summary>
           <div data-unit-bar hidden>
             <div class="seg" role="radiogroup" aria-label="Unité de la carte">
@@ -100,7 +100,7 @@
             <button type="button" data-export="csv">Données CSV</button>
           </div>
         </details>
-        <details class="block compare" data-block="comparaison" data-compare open hidden>
+        <details class="block compare" data-block="comparaison" data-compare hidden>
           <summary><h3>Comparer deux PRM</h3></summary>
           <p class="market-note">Compare la consommation affichée ci-dessus (<strong>A</strong>) à celle d'un second compteur (<strong>B</strong>) : même pas de temps, même agrégation, même plafond. Seuls les créneaux présents dans les deux séries sont comparés, en consommation ou en CO₂.</p>
           <form class="compare-form" data-compare-form novalidate autocomplete="off">
@@ -137,7 +137,7 @@
             <div class="chart" data-compare-chart></div>
           </div>
         </details>
-        <details class="block market" data-block="prix" data-market open hidden>
+        <details class="block market" data-block="prix" data-market hidden>
           <summary><h3>Prix de gros</h3></summary>
           <p class="market-note" data-market-note></p>
           <div class="market-head">
@@ -168,7 +168,7 @@
           <h3>Coût au prix de gros, par jour</h3>
           <div class="chart" data-daily></div>
         </details>
-        <details class="block tension" data-block="tension" data-tension open hidden>
+        <details class="block tension" data-block="tension" data-tension hidden>
           <summary><h3>Tension réseau</h3></summary>
           <p class="market-note">Deux signaux publiés par RTE : <strong>Ecowatt</strong> (par heure : vert, orange si le système est tendu, rouge s'il est très tendu) et le <strong>déséquilibre du système</strong> (écart entre production et consommation, en MW). Une demi-heure est « en tension » si Ecowatt est orange ou rouge, ou si le déficit dépasse le seuil.</p>
           <p class="market-note" data-tension-note></p>
@@ -198,7 +198,7 @@
           </div>
           <div class="table-wrap" data-tension-table></div>
         </details>
-        <details class="block battery" data-block="batterie" data-battery open hidden>
+        <details class="block battery" data-block="batterie" data-battery hidden>
           <summary><h3>Simuler une batterie</h3></summary>
           <p class="market-note">Deux valorisations : un contrat dont le prix suit le prix spot (day-ahead) et, si tu l'as saisi dans « Prix de gros », <strong>ton tarif</strong> (base ou heures creuses / heures pleines). Pour chacune, l'application cherche, demi-heure par demi-heure, quand charger et décharger une batterie pour réduire le coût, en ne connaissant chaque jour que les prix publiés (ceux du lendemain sont connus vers 13 h). <a href="algorithme.html">Comment ça marche ?</a></p>
           <p class="market-note" data-battery-tariff-note></p>
@@ -328,9 +328,9 @@
       <div class="card result">
         <div class="kpis" data-kpis></div>
         <div class="blocks-bar" data-blocks-bar hidden>
-          <button type="button" class="ghost small" data-toggle-all aria-expanded="true">Tout replier</button>
+          <button type="button" class="ghost small" data-toggle-all aria-expanded="false">Tout déplier</button>
         </div>
-        <details class="block" data-block="heatmap" open>
+        <details class="block" data-block="heatmap">
           <summary><h3>Carte de chaleur</h3></summary>
           <div data-unit-bar hidden>
             <div class="seg" role="radiogroup" aria-label="Unité de la carte">
@@ -346,7 +346,7 @@
             <button type="button" data-export="csv">Données CSV</button>
           </div>
         </details>
-        <details class="block compare" data-block="comparaison" data-compare open hidden>
+        <details class="block compare" data-block="comparaison" data-compare hidden>
           <summary><h3>Comparer deux PRM</h3></summary>
           <p class="market-note">Compare la consommation affichée ci-dessus (<strong>A</strong>) à celle d'un second compteur (<strong>B</strong>) : même pas de temps, même agrégation, même plafond. Seuls les créneaux présents dans les deux séries sont comparés, en consommation ou en CO₂.</p>
           <form class="compare-form" data-compare-form novalidate autocomplete="off">
@@ -383,7 +383,7 @@
             <div class="chart" data-compare-chart></div>
           </div>
         </details>
-        <details class="block market" data-block="prix" data-market open hidden>
+        <details class="block market" data-block="prix" data-market hidden>
           <summary><h3>Prix de gros</h3></summary>
           <p class="market-note" data-market-note></p>
           <div class="market-head">
@@ -414,7 +414,7 @@
           <h3>Coût au prix de gros, par jour</h3>
           <div class="chart" data-daily></div>
         </details>
-        <details class="block tension" data-block="tension" data-tension open hidden>
+        <details class="block tension" data-block="tension" data-tension hidden>
           <summary><h3>Tension réseau</h3></summary>
           <p class="market-note">Deux signaux publiés par RTE : <strong>Ecowatt</strong> (par heure : vert, orange si le système est tendu, rouge s'il est très tendu) et le <strong>déséquilibre du système</strong> (écart entre production et consommation, en MW). Une demi-heure est « en tension » si Ecowatt est orange ou rouge, ou si le déficit dépasse le seuil.</p>
           <p class="market-note" data-tension-note></p>
@@ -444,7 +444,7 @@
           </div>
           <div class="table-wrap" data-tension-table></div>
         </details>
-        <details class="block battery" data-block="batterie" data-battery open hidden>
+        <details class="block battery" data-block="batterie" data-battery hidden>
           <summary><h3>Simuler une batterie</h3></summary>
           <p class="market-note">Deux valorisations : un contrat dont le prix suit le prix spot (day-ahead) et, si tu l'as saisi dans « Prix de gros », <strong>ton tarif</strong> (base ou heures creuses / heures pleines). Pour chacune, l'application cherche, demi-heure par demi-heure, quand charger et décharger une batterie pour réduire le coût, en ne connaissant chaque jour que les prix publiés (ceux du lendemain sont connus vers 13 h). <a href="algorithme.html">Comment ça marche ?</a></p>
           <p class="market-note" data-battery-tariff-note></p>
@@ -534,9 +534,9 @@
   </footer>
   <!-- Bloc commun aux deux onglets, inséré par main.js après la comparaison -->
   <template id="decompose-template">
-    <details class="block decompose" data-block="decomposition" data-decompose open hidden>
+    <details class="block decompose" data-block="decomposition" data-decompose hidden>
       <summary><h3>Décomposer la consommation</h3></summary>
-      <p class="market-note">Répartit ta consommation entre ce que tu sais mesurer (un appareil) et ce qui varie avec une autre courbe (la température, un signal). Ce qui n'est attribué à rien reste dans « Reste ». Un seul des deux suffit.</p>
+      <p class="market-note">Répartit ta consommation entre ce que tu sais mesurer (un appareil) et ce qui varie avec une autre courbe (la température, un signal). Ce qui n'est attribué à rien reste dans « Reste ». Un seul des deux suffit. <a href="docs.html#calcul-decomposition">Comment est-ce calculé ?</a></p>
       <div class="decompose-inputs">
         <fieldset>
           <legend>Appareils mesurés</legend>
