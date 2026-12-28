@@ -11,9 +11,11 @@ permissions:
   pages: write
   id-token: write
 
+# Une file par branche ou PR : un push sur une PR n'annule que les vérifications de cette PR.
+# Sur master, rien n'est interrompu : Railway attend la fin de ces vérifications pour déployer le relais.
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
