@@ -74,6 +74,7 @@ export function keepAppAcrossPages({ onReturn }) {
     if (name === current) return;
     if (current !== 'app') pages.get(current).nodes.forEach((n) => n.remove());
     for (const n of appNodes) n.hidden = name !== 'app';
+    // Placée avant l'application : document.querySelector() dans les scripts d'une page trouve d'abord ses éléments
     if (name !== 'app') appNodes[0].before(...pages.get(name).nodes);
     current = name;
     document.title = pages.get(name).title;
