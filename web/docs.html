@@ -139,6 +139,22 @@
       <p><strong>En CO₂.</strong> Le bouton <strong>Consommation (W, kWh) / CO₂ (g)</strong> est repris au-dessus de la comparaison ; les deux boutons sont liés. Les trois vues et les chiffres clés passent alors en grammes ou kilogrammes de CO₂ (voir <a href="#co2">ci-dessus</a>), et l'intensité moyenne de chaque compteur (g/kWh) indique lequel consomme aux heures les moins carbonées. L'agrégation et le plafond ne s'appliquent pas en CO₂.</p>
       <p>Comme pour A, les données de B restent dans votre navigateur ; elles ne sont gardées que le temps de la session.</p>
 
+      <h3 id="decomposer">Décomposer la consommation</h3>
+      <p>Le bloc « Décomposer la consommation » répartit l'énergie entre plusieurs parts. Deux entrées, à utiliser seules ou ensemble :</p>
+      <table>
+        <tr><th>Entrée</th><th>Ce qu'OptiWatt en fait</th></tr>
+        <tr><td><strong>Appareils mesurés</strong> (trois au plus)</td><td>Un fichier de courbe de charge par appareil : prise connectée, sous-compteur, borne de recharge… Mêmes formats que l'import (CSV ou Excel, W, kW, Wh ou kWh). Elle est ramenée au pas du compteur, puis <strong>soustraite</strong> du total. Seules les mesures communes à toutes les courbes comptent.</td></tr>
+        <tr><td><strong>Température</strong></td><td>Moyenne quotidienne de votre département, ou votre propre fichier. OptiWatt cherche le seuil sous lequel la consommation du jour augmente (chauffage) et, si c'est net, celui au-dessus duquel elle augmente (climatisation) : c'est la méthode des degrés-jours. Vous pouvez aussi imposer le seuil de chauffage.</td></tr>
+        <tr><td><strong>Autre signal</strong></td><td>Un fichier avec une date et une valeur, sans unité particulière : présence, durée de marche, production, autre compteur… OptiWatt mesure de combien la puissance augmente avec le signal, <em>à heure de la journée égale</em>, et compte la part du signal à partir de son niveau le plus bas (1<sup>er</sup> centile).</td></tr>
+      </table>
+      <p>Avec les deux, la courbe explicative ne porte que sur ce qui reste une fois les appareils retirés. Le résultat donne l'énergie de chaque part, sa répartition dans le temps et dans une journée moyenne, et un export CSV (une colonne par part).</p>
+      <ul>
+        <li><strong>Mesuré ou estimé</strong> : la part d'un appareil est mesurée. Celle d'une courbe explicative est une <strong>corrélation</strong>, donnée avec sa marge (95 %) : l'éclairage, plus long en hiver, peut par exemple être compté avec le chauffage. Le chauffe-eau, le frigo et tout ce qui ne varie pas avec la courbe restent dans « Reste ».</li>
+        <li><strong>Durée</strong> : il faut au moins 14 jours, et mieux vaut une année. Sans jours doux dans la période, le seuil de chauffage ne peut pas être trouvé : 15 °C est supposé, avec un avertissement.</li>
+        <li><strong>Aucun lien net</strong> : la part n'est pas affichée. Un signal identique tous les jours aux mêmes heures ne peut pas être distingué des habitudes.</li>
+        <li><strong>Source des températures</strong> : <a href="https://odre.opendatasoft.com/explore/dataset/temperature-quotidienne-departementale/" rel="noopener">Weathernews France, sur ODRÉ</a>, d'après les stations officielles, depuis 2018. Seuls le département et les dates sont transmis. Le jeu est mis à jour <strong>au début de chaque mois</strong> : pour les dernières semaines, donc souvent dans l'onglet « Ma consommation », importez un fichier de température.</li>
+      </ul>
+
       <h2 id="marche">6. Valoriser sa consommation au prix de gros</h2>
       <p>Le menu <strong>Grandeur affichée</strong> (dans les deux onglets) colore la heatmap selon :</p>
       <ul>

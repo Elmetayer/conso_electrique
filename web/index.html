@@ -530,8 +530,57 @@
   </main>
 
   <footer class="footer">
-    Données : <a href="https://conso.boris.sh" rel="noopener">Conso API</a> / Enedis ; prix day-ahead : <a href="https://transparency.entsoe.eu" rel="noopener">ENTSO-E Transparency Platform</a> ; Ecowatt : <a href="https://data.rte-france.com" rel="noopener">RTE (API data.rte-france.com)</a> ; déséquilibre du système et prix des écarts : RTE, publiés sur ENTSO-E ; intensité CO₂ : <a href="https://www.rte-france.com/eco2mix" rel="noopener">RTE éco2mix</a>, via <a href="https://odre.opendatasoft.com" rel="noopener">ODRÉ</a>. Vos données restent dans votre navigateur.
+    Données : <a href="https://conso.boris.sh" rel="noopener">Conso API</a> / Enedis ; prix day-ahead : <a href="https://transparency.entsoe.eu" rel="noopener">ENTSO-E Transparency Platform</a> ; Ecowatt : <a href="https://data.rte-france.com" rel="noopener">RTE (API data.rte-france.com)</a> ; déséquilibre du système et prix des écarts : RTE, publiés sur ENTSO-E ; intensité CO₂ : <a href="https://www.rte-france.com/eco2mix" rel="noopener">RTE éco2mix</a> ; températures : Weathernews France ; via <a href="https://odre.opendatasoft.com" rel="noopener">ODRÉ</a>. Vos données restent dans votre navigateur.
   </footer>
+  <!-- Bloc commun aux deux onglets, inséré par main.js après la comparaison -->
+  <template id="decompose-template">
+    <details class="block decompose" data-block="decomposition" data-decompose open hidden>
+      <summary><h3>Décomposer la consommation</h3></summary>
+      <p class="market-note">Répartit ta consommation entre ce que tu sais mesurer (un appareil) et ce qui varie avec une autre courbe (la température, un signal). Ce qui n'est attribué à rien reste dans « Reste ». Un seul des deux suffit.</p>
+      <div class="decompose-inputs">
+        <fieldset>
+          <legend>Appareils mesurés</legend>
+          <p class="market-note">La courbe de charge d'un appareil (prise connectée, sous-compteur…), retirée du total. Trois appareils au plus.</p>
+          <ul class="device-list" data-d-devices></ul>
+          <label class="file">Ajouter un appareil (CSV ou Excel) <input type="file" data-d-device-file accept=".csv,.txt,.tsv,.xlsx,.xls,.zip,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/zip" /></label>
+          <span class="status" data-d-device-status role="status"></span>
+        </fieldset>
+        <fieldset>
+          <legend>Courbe explicative</legend>
+          <label>Expliquer par <select data-d-source>
+            <option value="">Aucune courbe</option>
+            <option value="temperature">Température de mon département</option>
+            <option value="temperature-file">Température (mon fichier)</option>
+            <option value="signal-file">Autre signal (mon fichier)</option>
+          </select></label>
+          <label data-d-dept-wrap>Département <select data-d-dept></select></label>
+          <label class="file" data-d-signal-file-wrap>Fichier : une date et une valeur par ligne, au moins une par jour <input type="file" data-d-signal-file accept=".csv,.txt,.tsv,.xlsx,.xls,.zip,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/zip" /></label>
+          <label data-d-threshold-wrap>Température sous laquelle tu chauffes <select data-d-threshold></select></label>
+          <span class="status" data-d-signal-status role="status"></span>
+        </fieldset>
+      </div>
+      <div class="actions"><button type="button" class="ghost" data-d-demo hidden>Essayer avec un exemple</button></div>
+      <div data-d-result hidden>
+        <p class="market-note" data-d-period></p>
+        <p class="market-note" data-d-model></p>
+        <p class="note-box" data-d-warning hidden></p>
+        <div data-d-content>
+          <div class="table-wrap" data-d-table></div>
+          <div data-d-scatter-wrap>
+            <h3>Consommation du jour selon la courbe explicative</h3>
+            <p class="market-note" data-d-scatter-note></p>
+            <div class="chart" data-d-scatter></div>
+          </div>
+          <h3>Répartition <span data-d-unit>par jour</span></h3>
+          <div class="chart" data-d-periods></div>
+          <h3>Répartition dans une journée moyenne</h3>
+          <div class="chart" data-d-profile></div>
+          <p class="market-note">Une part estimée est une corrélation, pas une mesure : ce qui varie en même temps que la courbe choisie (l'éclairage en hiver, par exemple) y est compté aussi.</p>
+          <div class="exports"><button type="button" data-d-csv>Décomposition CSV</button></div>
+        </div>
+      </div>
+    </details>
+  </template>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

@@ -10,10 +10,11 @@ const el = (tag, props = {}, ...children) => {
 const DOUBTS = { date: 'la date', value: 'la colonne de consommation', unit: "l'unité" };
 
 /**
+ * `signal` = courbe explicative (température…) : pas d'unité à choisir.
  * @param {HTMLInputElement} input champ fichier ; le choix des colonnes s'affiche juste après son étiquette
  * @param {{ onPoints: (points: object[], name: string) => void, onStatus: (msg: string, kind?: string) => void }} handlers
  */
-export function bindFileImport(input, { onPoints, onStatus }) {
+export function bindFileImport(input, { onPoints, onStatus, signal = false }) {
   const label = input.closest('label');
   const box = el('div', { className: 'import-fix', hidden: true });
   if (label.dataset.source) box.dataset.source = label.dataset.source;
@@ -63,7 +64,7 @@ export function bindFileImport(input, { onPoints, onStatus }) {
     const apply = el('button', { type: 'button', className: 'primary', textContent: rest.length ? 'Continuer' : 'Importer avec ces choix' });
     apply.addEventListener('click', () => {
       try {
-        if (!layout.unit) throw new ImportError("Choisissez l'unité des valeurs.");
+        if (!layout.unit && !signal) throw new ImportError("Choisissez l'unité des valeurs.");
         const settled = groups.map((g) => (g === group ? { ...g, layout, doubts: [] } : g));
         if (rest.length) ask(rest, settled, unread);
         else deliver(settled, unread);
@@ -78,13 +79,13 @@ export function bindFileImport(input, { onPoints, onStatus }) {
       ? `${entries[0].name}${entries.length > 1 ? ` et ${entries.length - 1} autre${entries.length > 2 ? 's' : ''} aux mêmes colonnes` : ''}. ` : '';
     box.replaceChildren(
       el('p', { className: 'market-note', textContent: who + (doubts.length
-        ? `À vérifier avant l'import : ${doubts.map((d) => DOUBTS[d]).join(' et ')}.`
+        ? `À vérifier avant l'import : ${doubts.map((d) => (signal && d === 'value' ? 'la colonne à utiliser' : DOUBTS[d])).join(' et ')}.`
         : 'Indiquez comment lire ce fichier.') }),
       el('div', { className: 'import-grid' },
         select('Date', named, String(layout.date), (v) => { layout.date = +v; }),
         select('Heure', [['', 'Dans la même colonne que la date'], ...named], String(layout.time ?? ''), (v) => { layout.time = v === '' ? null : +v; }),
-        select('Consommation', named, String(layout.value), (v) => { layout.value = +v; }),
-        select('Unité', [...(layout.unit ? [] : [['', 'À choisir']]), ...UNITS.map((u) => [u, u])], layout.unit ?? '', (v) => { layout.unit = v || null; }),
+        select(signal ? 'Valeur' : 'Consommation', named, String(layout.value), (v) => { layout.value = +v; }),
+        ...(signal ? [] : [select('Unité', [...(layout.unit ? [] : [['', 'À choisir']]), ...UNITS.map((u) => [u, u])], layout.unit ?? '', (v) => { layout.unit = v || null; })]),
         select("L'heure indique", [['end', 'la fin de la mesure'], ['start', 'le début de la mesure']], layout.stamp, (v) => { layout.stamp = v; })),
       el('div', { className: 'table-wrap' }, el('table', {},
         el('thead', {}, el('tr', {}, ...columns.map((c) => el('th', { textContent: c.label })))),
@@ -106,7 +107,7 @@ export function bindFileImport(input, { onPoints, onStatus }) {
       try {
         for (const { name, tables } of await readFiles(new Uint8Array(await file.arrayBuffer()), file.name)) {
           try {
-            entries.push({ name, ...analyzeTables(tables) });
+            entries.push({ name, ...analyzeTables(tables, { signal }) });
           } catch (err) {
             unread.push({ name, message: message(err) });
           }

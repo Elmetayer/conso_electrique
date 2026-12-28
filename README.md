@@ -7,6 +7,7 @@ Visualisez la consommation de votre compteur Linky sous forme de heatmaps (jour 
 - **Ma consommation** : courbe de charge des 1 à 30 derniers jours via [conso.boris.sh](https://conso.boris.sh) (PRM + token).
 - **Import d'un ou plusieurs fichiers** : CSV ou Excel (Enedis, fournisseur…), colonnes et unité reconnues automatiquement, vue « par mois » ou « long », sans limite de durée.
 - **Comparer deux PRM** : consommation d'un second compteur (API ou fichier) face au premier, en heatmaps côte à côte, en heatmap d'écart ou en profil journalier.
+- **Décomposer la consommation** : retire du total des appareils mesurés (fichier de courbe de charge) et estime la part liée à la température du département ou à un autre signal.
 - **CO₂** : un bouton sur la carte convertit la consommation en grammes de CO₂, selon l'intensité de la production française à chaque créneau (RTE éco2mix, lu directement sur ODRÉ).
 - Pas de temps d'1 heure ou de 30 minutes (le plus fin, une case par mesure Linky), indicateurs (énergie, pic), plafond de puissance souscrite, export PNG / SVG / CSV, données d'exemple (`?demo`).
 

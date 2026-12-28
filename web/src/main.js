@@ -6,6 +6,7 @@ import { addDays, missingChunks, pointsOf, reachableDays } from './days.js';
 import { COMPARE_COLORS, ECO_COLORS, ECO_LABELS, batteryProfileChart, compareProfileChart, batteryWeekChart, capturedChart, coverageChart, lifetimeChart, sweepChart, dailyCostChart, exportCsv, exportPng, exportSvg, fmtCo2, longHeatmap, monthHeatmap, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
 import { demoPoints } from './demo.js';
 import { bindFileImport } from './import-form.js';
+import { mountDecompose } from './decompose-form.js';
 import { compareProfile, comparePoints, demoPointsB } from './compare.js';
 import { coverageFlows, explainStrategy, periodCoverage, pointsBetween } from './battery.js';
 import { attachCo2, demoCo2, fetchCo2, summarizeCo2 } from './co2.js';
@@ -194,6 +195,8 @@ function renderTiles(el, tiles) {
 /** Un « panneau » = formulaire + zone de résultat d'un onglet. */
 function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) {
   const state = { points: null, label: 'A', compare: null, chart: null, priced: null, priceError: '', demo: false, loadId: 0, tension: null, tensionError: '', tensionLoadId: 0, battery: null, co2: null, co2Intensity: null, co2Error: '', co2Loading: null };
+  // Bloc « Décomposer la consommation », à insérer avant le recensement des blocs repliables ci-dessous
+  panelEl.querySelector('[data-compare]').after(document.getElementById('decompose-template').content.cloneNode(true));
   const chartEl = panelEl.querySelector('[data-chart]');
   const kpisEl = panelEl.querySelector('[data-kpis]');
   const exportsEl = panelEl.querySelector('[data-exports]');
@@ -890,6 +893,10 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
     }
   }
 
+  const decomposition = mountDecompose(panelEl.querySelector('[data-decompose]'), {
+    store, cache, filePrefix, getState: () => state, width: () => chartEl.clientWidth || 720,
+  });
+
   const panel = {
     state,
     syncCompareView(value) {
@@ -912,6 +919,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       weekEl.replaceChildren();
       tensionWeekEl.replaceChildren();
       resetBattery();
+      decomposition.reset();
       panel.render();
       loadPrices();
       loadTension();
@@ -934,6 +942,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       const co2 = metric === 'co2';
       if (co2 && !state.co2 && !state.co2Error) loadCo2();
       renderCompare(width, { view, cap, agg, step, metric });
+      decomposition.render();
       if (state.priced && !bForm.dataset.coverageFor) { bForm.dataset.coverageFor = '1'; renderCoverage(); }
       renderKpis(kpisEl, summarize(state.points), market, market && tariffSummary());
       blocksBar.hidden = false;

@@ -5,6 +5,7 @@
 //    ce qui n'est pas certain est listé dans `doubts`, et l'interface demande confirmation (import-form.js) ;
 // 3. extractPoints : applique ces choix et rend des puissances moyennes en W, datées de la FIN de
 //    l'intervalle, comme le reste de l'application l'attend (voir data.js) ;
+//    (sauf en mode « signal » : température ou autre courbe explicative, valeurs gardées telles quelles, un jour au plus) ;
 // 4. groupEntries et mergeGroups : plusieurs fichiers, lus de la même façon s'ils ont les mêmes colonnes.
 import { stepMinutes } from './data.js';
 
@@ -133,7 +134,7 @@ export function readWhen(raw) {
 
 /** "1 234,5", "1.234,5", "1234.5", "412 W" -> nombre ou NaN. */
 export function readNumber(raw) {
-  let s = String(raw ?? '').replace(/[\s'’]/g, '').replace(/(k?wh?)$/i, '');
+  let s = String(raw ?? '').replace(/[\s'’]/g, '').replace(/(k?wh?|°c?)$/i, '');
   if (s.includes(',') && s.includes('.')) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replaceAll('.', '') : s.replaceAll(',', '');
   s = s.replace(',', '.');
   return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s) ? Number(s) : NaN;
@@ -174,6 +175,12 @@ function valueScore(n) {
   if (/\b(valeur|value|puissances?|power|consommations?|conso|consumption|energie|energy|soutiree?)\b/.test(n)) return 3;
   return unitOf(n) ? 2 : 0;
 }
+/** Même ressemblance pour un signal explicatif : une température ou une valeur de n'importe quelle nature. */
+function signalScore(n) {
+  if (/\b(temperatures?|temp|t ?moy(enne)?)\b|°c/.test(n)) return /\b(min|max|minimales?|maximales?)\b/.test(n) ? 3 : 4;
+  if (/\b(signal|mesure)\b/.test(n)) return 3;
+  return valueScore(n);
+}
 /** Unité citée dans un titre ou une cellule (« Valeur (en kW) », « Watt ») ou null. */
 export function unitOf(text) {
   const n = norm(text);
@@ -190,13 +197,13 @@ const isData = (row) => {
 };
 
 /** Ligne d'en-tête : { header: index ou -1, first: première ligne de données } ou null. */
-function findHeader(rows) {
+function findHeader(rows, score) {
   const limit = Math.min(rows.length, 100);
   // Le bon titre est le dernier avant les données : un préambule peut contenir « Période » et « Consommation ».
   let titles = -1;
   for (let i = 0; i < limit; i++) {
     const names = rows[i].map(norm);
-    const value = names.findIndex((n) => valueScore(n) > 0);
+    const value = names.findIndex((n) => score(n) > 0);
     if (value !== -1 && names.some((n, j) => j !== value && dateScore(n) > 0)) titles = i;
     else if (titles !== -1 && isData(rows[i])) break;
   }
@@ -259,10 +266,12 @@ function pick(columns, score) {
  * @returns {{ header: number, first: number, columns: object[], doubts: ('date'|'value'|'unit')[],
  *   layout: { date: number, time: number|null, value: number, unit: string|null, stamp: 'start'|'end'|null } }}
  *   stamp = l'horodatage marque le début ou la fin de la mesure ; null = à déduire des données.
+ * `signal` = courbe explicative : ni unité ni conversion, et une valeur par jour est acceptée.
  */
-export function guessLayout(rows) {
-  const found = findHeader(rows);
-  if (rows.slice(0, 100).some((r) => r.some((c) => dateScore(norm(c))) && r.some((c) => /^(ea[si] [ftd]\d*|index\b)/.test(norm(c))))
+export function guessLayout(rows, { signal = false } = {}) {
+  const scoreOf = signal ? signalScore : valueScore;
+  const found = findHeader(rows, scoreOf);
+  if (!signal && rows.slice(0, 100).some((r) => r.some((c) => dateScore(norm(c))) && r.some((c) => /^(ea[si] [ftd]\d*|index\b)/.test(norm(c))))
     && !(found?.header >= 0 && rows[found.header].some((c) => valueScore(norm(c))))) {
     throw new ImportError(`Ce fichier contient des relevés d'index, pas des mesures. ${LOAD_CURVE_HINT}`);
   }
@@ -277,21 +286,22 @@ export function guessLayout(rows) {
     const days = columns.filter((c) => c.kind === 'day');
     const times = columns.filter((c) => c.kind === 'time');
     if (!days.length) throw new ImportError(NOTHING);
-    if (!times.length) throw new ImportError(`Ce fichier contient des totaux journaliers, sans heure. ${LOAD_CURVE_HINT}`);
+    if (!times.length && !signal) throw new ImportError(`Ce fichier contient des totaux journaliers, sans heure. ${LOAD_CURVE_HINT}`);
     date = pick(days, (c) => dateScore(c.name));
-    time = pick(times, (c) => dateScore(c.name));
+    if (times.length) time = pick(times, (c) => dateScore(c.name));
   }
   if (date.tie || time?.tie) doubts.push('date');
 
   const numbers = columns.filter((c) => c.kind === 'number' && c !== date.column);
   if (!numbers.length) throw new ImportError(NOTHING);
-  const value = pick(numbers, (c) => valueScore(c.name));
+  const value = pick(numbers, (c) => scoreOf(c.name));
   if (value.tie || (value.score === 0 && numbers.length > 1)) doubts.push('value');
 
   // Unité : les cellules (« 0.763 kWh »), le titre, une colonne « Unité », puis le préambule. Sinon, des centaines ne peuvent être que des watts.
   const unitColumn = columns.find((c) => /^unite?\b/.test(c.name));
   let unit = unitOf(value.column.cells.find(unitOf)) ?? unitOf(value.column.label) ?? unitOf(unitColumn?.cells[0]) ?? preambleUnit(rows, header);
-  if (!unit) {
+  if (signal) unit = null;
+  else if (!unit) {
     const max = Math.max(...value.column.cells.map(readNumber).filter(Number.isFinite));
     if (max >= 50) unit = 'W';
     if (max < 50 || /energie|energy|conso/.test(value.column.name)) doubts.push('unit');
@@ -302,7 +312,7 @@ export function guessLayout(rows) {
   if (/horodat|\b(fin|end)\b|releve/.test(when.name)) stamp = 'end';
   else if (isStart(when.name)) stamp = 'start';
   return {
-    header, first, columns, doubts,
+    header, first, columns, doubts, signal,
     layout: { date: date.column.index, time: time?.column.index ?? null, value: value.column.index, unit, stamp },
   };
 }
@@ -390,8 +400,10 @@ export function extractPoints(rows, guess, layout = guess.layout) {
   }
   points = [...points].sort((a, b) => a.t - b.t);
 
-  if (step >= 1440) throw new ImportError(`Ce fichier contient des totaux journaliers. ${LOAD_CURVE_HINT}`);
-  if (step > 60) throw new ImportError(`Ce fichier contient une mesure toutes les ${Math.round(step / 6) / 10} heures. ${LOAD_CURVE_HINT}`.replace('.', ','));
+  if (guess.signal) {
+    if (step > 1440) throw new ImportError('Ce fichier contient moins d\'une valeur par jour. Il en faut au moins une par jour.');
+  } else if (step >= 1440) throw new ImportError(`Ce fichier contient des totaux journaliers. ${LOAD_CURVE_HINT}`);
+  else if (step > 60) throw new ImportError(`Ce fichier contient une mesure toutes les ${Math.round(step / 6) / 10} heures. ${LOAD_CURVE_HINT}`.replace('.', ','));
 
   // Le changement d'heure d'octobre répète quelques horodatages ; au-delà, plusieurs séries sont mélangées.
   const repeated = points.filter((p, i) => i && +p.t === +points[i - 1].t);
@@ -406,25 +418,25 @@ export function extractPoints(rows, guess, layout = guess.layout) {
   // Sans indication, des journées complètes de 0 h à 23 h 30 sont datées du début de chaque mesure.
   const minuteOf = (p) => p.t.getUTCHours() * 60 + p.t.getUTCMinutes();
   const stamp = layout.stamp
-    ?? (points.length > 1 && minuteOf(points[0]) === 0 && minuteOf(points.at(-1)) === 1440 - step ? 'start' : 'end');
+    ?? (step === 1440 || (points.length > 1 && minuteOf(points[0]) === 0 && minuteOf(points.at(-1)) === 1440 - step) ? 'start' : 'end');
   const shift = stamp === 'start' ? step * MINUTE : 0;
-  const unit = layout.unit ?? 'W';
-  const factor = (unit.startsWith('k') ? 1000 : 1) * (unit.endsWith('h') ? 60 / step : 1);
+  const unit = guess.signal ? null : layout.unit ?? 'W';
+  const factor = !unit ? 1 : (unit.startsWith('k') ? 1000 : 1) * (unit.endsWith('h') ? 60 / step : 1);
   // Arrondi au millième de watt : 0,412 × 1000 ne doit pas donner 411,99999.
   points = points.map((p) => ({ t: new Date(p.t.getTime() + shift), v: Math.round(p.v * factor * 1000) / 1000 }));
-  return { points, step, unit, stamp, empty };
+  return { points, step, unit, stamp, empty, signal: Boolean(guess.signal) };
 }
 
 /**
  * Choisit le tableau à importer (la feuille de courbe de charge d'un classeur).
  * @returns {{ rows: string[][], guess: object, result: object }}
  */
-export function analyzeTables(tables) {
+export function analyzeTables(tables, options) {
   let best = null;
   let failure = null;
   for (const { rows } of tables) {
     try {
-      const guess = guessLayout(rows);
+      const guess = guessLayout(rows, options);
       const result = extractPoints(rows, guess);
       if (!best || result.points.length > best.result.points.length) best = { rows, guess, result };
     } catch (err) {
@@ -526,18 +538,19 @@ export function mergeGroups(groups) {
       stamp: kept.some((f) => f.stamp === 'start') ? 'start' : 'end',
       empty: kept.reduce((n, f) => n + f.empty, 0),
       duplicates,
+      signal: kept[0].signal,
     },
   };
 }
 
 /** « 1 440 mesures, pas de 30 min, kW convertis en W » (unit null = unités différentes selon les fichiers) */
-export function describeResult({ points, step, unit, stamp, empty, duplicates = 0 }) {
+export function describeResult({ points, step, unit, stamp, empty, duplicates = 0, signal = false }) {
   const n = (x) => x.toLocaleString('fr-FR');
   const s = (x) => (x > 1 ? 's' : '');
   return [
     `${n(points.length)} mesure${s(points.length)}`,
-    `pas de ${n(Math.round(step))} min`,
-    unit === 'W' ? 'valeurs en W' : unit ? `${unit} convertis en W` : 'unités converties en W',
+    step === 1440 ? 'une par jour' : `pas de ${n(Math.round(step))} min`,
+    signal ? '' : unit === 'W' ? 'valeurs en W' : unit ? `${unit} convertis en W` : 'unités converties en W',
     stamp === 'start' ? 'heures de début recalées sur la fin de mesure' : '',
     empty ? `${n(empty)} ligne${s(empty)} sans valeur ignorée${s(empty)}` : '',
     duplicates ? `${n(duplicates)} mesure${s(duplicates)} en double ignorée${s(duplicates)}` : '',

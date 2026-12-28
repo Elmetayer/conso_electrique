@@ -172,3 +172,21 @@ describe('plusieurs fichiers', () => {
     expect(mergeGroups(groupEntries(files.map((f) => ({ name: f.name, ...analyzeTables(f.tables) })))).result.points).toHaveLength(4);
   });
 });
+
+describe('courbe explicative (mode signal)', () => {
+  const signal = (text) => analyzeTables([{ name: '', rows: parseDelimited(text) }], { signal: true });
+  const values = (r) => r.result.points.map((p) => [p.t.toISOString().slice(0, 16), p.v]);
+  it('lit une température par jour, sans conversion ni doute', () => {
+    const r = signal('Date;Tmin;Tmax;Température moyenne (°C)\n18/11/2025;-2;4;1,5\n19/11/2025;-3;2;-0,5 °C\n20/11/2025;0;6;3');
+    expect(r.guess.doubts).toEqual([]);
+    expect(values(r)).toEqual([['2025-11-19T00:00', 1.5], ['2025-11-20T00:00', -0.5], ['2025-11-21T00:00', 3]]);
+    expect(describeResult(r.result)).toBe('3 mesures, une par jour, heures de début recalées sur la fin de mesure');
+  });
+  it('lit une température horaire et demande la colonne si plusieurs conviennent', () => {
+    expect(values(signal('time,temperature_2m (°C)\n2025-11-18T00:00,3.2\n2025-11-18T01:00,3\n2025-11-18T02:00,2.8'))).toHaveLength(3);
+    expect(signal('Date;Humidité;Vent\n18/11/2025;80;12\n19/11/2025;70;20\n20/11/2025;75;9').guess.doubts).toEqual(['value']);
+  });
+  it('garde le refus des totaux journaliers pour une consommation', () => {
+    expect(() => analyze('Date;Consommation (kWh)\n18/11/2025;12\n19/11/2025;14\n20/11/2025;13')).toThrow(/totaux journaliers/);
+  });
+});
