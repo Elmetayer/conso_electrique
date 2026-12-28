@@ -17,7 +17,8 @@ import { attachPrices, capturedBy, capturedUnit, compareOffer, demoLoads, demoPr
 const CAP_OPTIONS = [3, 6, 9, 12, 15, 18, 24, 30, 36];
 const STORE_KEY = 'optiwatt.settings';
 const BATTERY_KEY = 'optiwatt.batterie'; // derniers paramètres du simulateur de batterie
-const BLOCKS_KEY = 'optiwatt.blocs'; // blocs repliés ou dépliés (heatmap, prix…), gardés sur l'appareil
+// Blocs dépliés (heatmap, prix…), gardés sur l'appareil. « 2 » : tous repliés par défaut depuis le 28/12/2026, l'ancien état est oublié.
+const BLOCKS_KEY = 'optiwatt.blocs2';
 const OFFER_KEY = 'optiwatt.offre'; // ancien prix unique du kWh (repris comme tarif base)
 const TARIFF_KEY = 'optiwatt.tarif'; // tarif saisi : { kind, base, hp, hc, ranges } (textes)
 const TENSION_SORT_KEY = 'optiwatt.tri-tension'; // classement du tableau des demi-heures en tension
@@ -260,6 +261,8 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       if (b.open && state.points) panel.render();
     });
   }
+  /** Largeur des graphiques : celle de la carte, ou de la barre des blocs quand la carte est repliée. */
+  const chartWidth = () => chartEl.clientWidth || blocksBar.clientWidth || 720;
   const visibleBlocks = () => blocks.filter((b) => !b.hidden);
   function syncToggleAll() {
     const anyOpen = visibleBlocks().some((b) => b.open);
@@ -317,13 +320,13 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
     store.set(THRESHOLD_KEY, threshold());
     for (const p of panels) p.syncThreshold(String(threshold()));
   });
-  tensionWeekEl.addEventListener('change', () => renderTension(chartEl.clientWidth || 720));
+  tensionWeekEl.addEventListener('change', () => renderTension(chartWidth()));
   const tensionSortEl = panelEl.querySelector('[data-tension-sort]');
   tensionSortEl.value = store.get(TENSION_SORT_KEY, 'conso');
   if (!tensionSortEl.value) tensionSortEl.value = 'conso';
   tensionSortEl.addEventListener('change', () => {
     store.set(TENSION_SORT_KEY, tensionSortEl.value);
-    if (state.tension) renderTension(chartEl.clientWidth || 720);
+    if (state.tension) renderTension(chartWidth());
   });
 
   async function loadTension() {
@@ -442,7 +445,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
   const bViewEl = panelEl.querySelector('[data-bview]');
   const bViewWrap = panelEl.querySelector('[data-bview-wrap]');
   const bTariffNote = panelEl.querySelector('[data-battery-tariff-note]');
-  bViewEl.addEventListener('change', () => { panelEl.querySelector('[data-battery-sweep-chart]').replaceChildren(); renderBattery(chartEl.clientWidth || 720); });
+  bViewEl.addEventListener('change', () => { panelEl.querySelector('[data-battery-sweep-chart]').replaceChildren(); renderBattery(chartWidth()); });
   /** Résultat affiché en détail : stratégie optimisée sur le prix spot ou sur le tarif. */
   const shownLife = () => (bViewEl.value === 'tariff' && state.battery?.tariffLife ? state.battery.tariffLife : state.battery?.life);
   function renderBatteryTariffNote() {
@@ -459,7 +462,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
     if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
   }
   bForm.addEventListener('input', (e) => { if (e.target.name === 'from' || e.target.name === 'to') renderCoverage(); });
-  bWeekEl.addEventListener('change', () => renderBatteryWeek(chartEl.clientWidth || 720));
+  bWeekEl.addEventListener('change', () => renderBatteryWeek(chartWidth()));
 
   function batteryParams() {
     const f = bForm.elements;
@@ -534,7 +537,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       bStatus.textContent = `Simulation terminée sur ${life.first.summary.days} jours${tariff ? ', au prix spot et à ton tarif' : ''}.`;
       bWeekEl.replaceChildren();
       panelEl.querySelector('[data-battery-sweep-chart]').replaceChildren();
-      renderBattery(chartEl.clientWidth || 720);
+      renderBattery(chartWidth());
     } catch (err) {
       bStatus.textContent = `Erreur de calcul : ${err.message}`;
     } finally { btn.disabled = false; }
@@ -550,7 +553,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       const sweep = await runInWorker({ kind: 'sweep', points, params, capacities: [2, 4, 6, 8, 10, 12, 15], powerRatio: params.powerKW / params.capacityKWh },
         (p) => { note.textContent = `Calcul en cours… ${fmt(p * 100)} %`; });
       note.textContent = `Économie la 1re année selon la capacité (puissance = ${fmt(params.powerKW / params.capacityKWh, 2)} × capacité), ${params.pricing === 'tariff' ? 'à ton tarif' : 'au prix spot'}. Pointillés : capacité simulée.`;
-      panelEl.querySelector('[data-battery-sweep-chart]').replaceChildren(sweepChart(sweep, { width: pairWidth(chartEl.clientWidth || 720), current: params.capacityKWh }));
+      panelEl.querySelector('[data-battery-sweep-chart]').replaceChildren(sweepChart(sweep, { width: pairWidth(chartWidth()), current: params.capacityKWh }));
     } catch (err) { note.textContent = `Erreur de calcul : ${err.message}`; } finally { sweepBtn.disabled = false; }
   });
 
@@ -622,7 +625,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       weekEl.replaceChildren(...windows.map((w, i) => new Option(w.label, String(i))));
     }
     const pts = long ? pointsIn(state.priced, windows[+weekEl.value || 0]) : state.priced;
-    timelineEl.replaceChildren(timelineChart(pts, { width: chartEl.clientWidth || 720 }));
+    timelineEl.replaceChildren(timelineChart(pts, { width: chartWidth() }));
   }
 
   /** Valorisation au tarif, sur les mesures qui ont un prix spot (pour comparer les deux sur la même énergie). */
@@ -894,7 +897,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
   }
 
   const decomposition = mountDecompose(panelEl.querySelector('[data-decompose]'), {
-    store, cache, filePrefix, getState: () => state, width: () => chartEl.clientWidth || 720,
+    store, cache, filePrefix, getState: () => state, width: () => chartWidth(),
   });
 
   const panel = {
@@ -904,7 +907,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       if (state.compare) panel.render();
     },
     status(msg, kind = '') { statusEl.textContent = msg; statusEl.dataset.kind = kind; },
-    syncThreshold(value) { if (thresholdEl.value !== value) thresholdEl.value = value; if (state.tension) renderTension(chartEl.clientWidth || 720); },
+    syncThreshold(value) { if (thresholdEl.value !== value) thresholdEl.value = value; if (state.tension) renderTension(chartWidth()); },
     syncTariff(raw) {
       fillTariff(raw);
       renderBatteryTariffNote();
@@ -935,7 +938,8 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       aggEl.disabled = single || !power;
       aggEl.title = !power ? 'Prix moyenné, coût et CO₂ sommés sur chaque case' : single ? 'Une seule mesure par case à ce pas de temps : rien à agréger' : '';
       capEl.disabled = !power;
-      const width = chartEl.clientWidth || 720;
+      blocksBar.hidden = false; // avant de mesurer la largeur
+      const width = chartWidth();
       const market = renderMarket(step, width);
       renderTension(width);
       renderBattery(width);
@@ -945,7 +949,6 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       decomposition.render();
       if (state.priced && !bForm.dataset.coverageFor) { bForm.dataset.coverageFor = '1'; renderCoverage(); }
       renderKpis(kpisEl, summarize(state.points), market, market && tariffSummary());
-      blocksBar.hidden = false;
       syncToggleAll();
       unitBar.hidden = false;
       for (const r of unitRadios) r.checked = r.value === metric; // aucun des deux pour le prix et le coût
