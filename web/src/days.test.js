@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { apiRange, parseTimestamp } from './data.js';
-import { addDays, missingChunks, pointsOf, reachableDays } from './days.js';
+import { addDays, missingChunks, pointsOf, proposeRange, reachableDays } from './days.js';
 
 const TODAY = '2026-12-22';
 const curve = ({ dateDebut, dateFin }) => {
@@ -55,5 +55,44 @@ describe('reachableDays', () => {
     expect(reachableDays(days, '2026-12-23', 0)).toBe(0);
     expect(reachableDays(days, '2026-12-23', 1)).toBe(22);
     expect(reachableDays(days, '2026-12-23', 3)).toBe(30);
+  });
+});
+
+describe('proposeRange', () => {
+  const plage = { debut: '2024-12-22', fin: TODAY };
+  const known = (dateDebut, dateFin, n = 48) => Object.fromEntries(Object.keys(addDays({}, curve({ dateDebut, dateFin }), { dateDebut, dateFin }, TODAY)).map((d) => [d, n]));
+  it('sans historique : 7 jours par appel jusqu’à la veille', () => {
+    expect(proposeRange({}, plage, 3)).toEqual({ dateDebut: '2026-12-01', dateFin: TODAY });
+    expect(proposeRange({}, plage, 0)).toBeNull();
+  });
+  it('ajoute à l’historique les jours manquants que permettent les appels', () => {
+    const days = known('2026-10-01', '2026-12-20');
+    expect(proposeRange(days, plage, 1)).toEqual({ dateDebut: '2026-10-01', dateFin: TODAY });
+    expect(proposeRange(days, plage, 3)).toEqual({ dateDebut: '2026-09-17', dateFin: TODAY });
+  });
+  it('sans appel possible : l’historique seul, jusqu’à son dernier jour', () => {
+    expect(proposeRange({ ...known('2026-10-01', '2026-10-05'), ...known('2026-11-01', '2026-12-20') }, plage, 0))
+      .toEqual({ dateDebut: '2026-11-01', dateFin: '2026-12-20' });
+  });
+  it('garde un historique plus ancien que l’API, sans demander plus loin', () => {
+    expect(proposeRange(known('2024-12-01', TODAY), plage, 3)).toEqual({ dateDebut: '2024-12-01', dateFin: TODAY });
+  });
+  it('s’arrête au début de la collecte, reconnu à une semaine vide', () => {
+    const days = { ...known('2026-11-01', '2026-11-08', 0), ...known('2026-11-08', '2026-12-20') };
+    expect(proposeRange(days, plage, 3)).toEqual({ dateDebut: '2026-11-08', dateFin: TODAY });
+  });
+});
+
+describe('reachableDays et missingChunks comptent pareil', () => {
+  it('avec des trous', () => {
+    const range = { dateDebut: '2026-11-20', dateFin: '2026-12-15' };
+    const days = addDays({}, curve(range), range, TODAY);
+    for (const d of ['2026-11-25', '2026-12-01', '2026-12-08']) delete days[d];
+    for (let calls = 0; calls < 6; calls++) {
+      const n = reachableDays(days, TODAY, calls, 60);
+      const cost = (k) => (k ? missingChunks(days, apiRange(TODAY, k).dateDebut, TODAY).length : 0);
+      expect(cost(n)).toBeLessThanOrEqual(calls);
+      if (n < 60) expect(cost(n + 1)).toBe(calls + 1);
+    }
   });
 });

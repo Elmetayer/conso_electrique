@@ -6,10 +6,13 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import date, datetime, timedelta
 from http.server import ThreadingHTTPServer
+from urllib.parse import parse_qs
 
 import pytest
 
+import historique
 import main
 import politique
 
@@ -176,3 +179,116 @@ def test_budget_du_jour(server):
     assert get(base, "/api/budget?pointId=1", {"Origin": ORIGIN})[0] == 400
     assert get(base, "/api/budget")[0] == 403
     assert len(calls) == 1
+
+
+# ---------- Historique par couple PRM + token ----------
+@pytest.fixture()
+def history(server, monkeypatch, tmp_path):
+    base, calls = server
+    store = historique.Historique(str(tmp_path / "historique"))
+    assert store.active, "cryptography manque : pip install -r server/requirements.txt"
+    monkeypatch.setattr(main, "_historique", store)
+
+    def upstream(api_type, query, auth):
+        calls.append(query)
+        q = parse_qs(query)
+        t, end = (datetime.fromisoformat(q[k][0]) for k in ("dateDebut", "dateFin"))
+        points = []
+        while t < end:
+            t += timedelta(minutes=30)
+            points.append({"d": t.strftime("%Y-%m-%d %H:%M:%S"), "v": "250"})
+        return 200, json.dumps({"grandeur": [{"unite": "W", "points": points}]}).encode()
+
+    monkeypatch.setattr(main, "fetch_upstream", upstream)
+    return base, calls, tmp_path / "historique"
+
+
+HISTORY = "/api/historique?pointId=12345678901234"
+
+
+def test_chaque_appel_est_enregistre_et_cumule(history):
+    base, calls, _ = history
+    get(base, path("2026-11-15", "2026-11-22"), H)
+    get(base, path("2026-11-22", "2026-11-23"), H)
+    main._cache.clear()  # comme après un redémarrage
+    status, _, body = get(base, HISTORY, H)
+    data = json.loads(body)
+    assert status == 200 and data["actif"] and data["provisoires"] == []
+    assert list(data["jours"]) == [f"2026-11-{d}" for d in range(15, 23)] and set(data["jours"].values()) == {48}
+    assert data["plage_api"]["debut"] < "2026-11-15" < data["plage_api"]["fin"]
+    days = json.loads(get(base, HISTORY + "&dateDebut=2026-11-21&dateFin=2026-11-23", H)[2])["jours"]
+    assert list(days) == ["2026-11-21", "2026-11-22"]
+    assert days["2026-11-21"][0] == [30, 250] and days["2026-11-21"][-1] == [1440, 250]
+    assert len(calls) == 2  # lire l'historique n'appelle pas conso.boris.sh
+
+
+def test_historique_illisible_sans_le_couple(history):
+    base, _, folder = history
+    get(base, path("2026-11-15", "2026-11-22"), H)
+    wrong_token = get(base, HISTORY, {**H, "Authorization": "Bearer autre"})
+    wrong_prm = get(base, "/api/historique?pointId=99999999999999", H)
+    assert json.loads(wrong_token[2])["jours"] == {} and wrong_token[2] == wrong_prm[2] and wrong_token[0] == 200
+    assert get(base, HISTORY, {"Origin": ORIGIN})[0] == 400
+    assert get(base, HISTORY, {"Authorization": "Bearer abc"})[0] == 403
+    [file] = folder.iterdir()
+    raw = file.read_bytes()
+    assert not any(x in raw or x in file.name.encode() for x in (b"12345678901234", b"abc|", b"2026-11", b"250"))
+    renamed = folder / historique.pair_id("12345678901234", "autre")
+    file.rename(renamed)  # même en trichant sur le nom, le contenu reste chiffré
+    assert json.loads(get(base, HISTORY, {**H, "Authorization": "Bearer autre"})[2])["jours"] == {}
+
+
+def test_un_refus_ne_cree_pas_d_historique(history, monkeypatch):
+    base, _, folder = history
+    monkeypatch.setattr(main, "fetch_upstream", lambda *a: (401, b'{"message": "token"}'))
+    assert get(base, URL_PATH, H)[0] == 401
+    assert not folder.exists()
+
+
+def test_periode_sans_mesure(history, monkeypatch):
+    base, _, _ = history
+    monkeypatch.setattr(main, "fetch_upstream", lambda *a: (404, b'{"message": "no_data_found"}'))
+    assert get(base, URL_PATH, H)[0] == 200
+    assert set(json.loads(get(base, HISTORY, H)[2])["jours"].values()) == {0}
+
+
+def test_effacer_l_historique(history):
+    base, calls, folder = history
+    get(base, URL_PATH, H)
+    assert json.loads(get(base, HISTORY, {**H, "Authorization": "Bearer autre"}, "DELETE")[2]) == {"efface": False}
+    assert json.loads(get(base, HISTORY, H, "DELETE")[2]) == {"efface": True}
+    assert not list(folder.iterdir())
+    assert get(base, URL_PATH, H)[1]["X-OptiWatt-Cache"] == "MISS" and len(calls) == 2  # mémoire vive effacée aussi
+    assert get(base, HISTORY, {"Authorization": "Bearer abc"}, "DELETE")[0] == 403
+
+
+def curve(day, n):
+    return json.dumps({"grandeur": [{"points": [
+        {"d": (datetime.fromisoformat(day) + timedelta(minutes=30 * (i + 1))).isoformat(), "v": 1} for i in range(n)]}]}).encode()
+
+
+def test_jour_recent_incomplet_provisoire_puis_complete(tmp_path):
+    h, kind = historique.Historique(str(tmp_path)), historique.CURVES[0]
+    d, today = date(2026, 12, 27), date(2026, 12, 28)
+    add = lambda n, when=today: h.add(kind, "1", "t", d, today, curve("2026-12-27", n), when)
+    add(20)
+    assert h.days(kind, "1", "t")["2026-12-27"]["ok"] is False
+    add(48)
+    assert h.days(kind, "1", "t")["2026-12-27"]["ok"] is True
+    add(0, date(2027, 1, 15))  # une réponse vide n'efface rien
+    assert len(h.days(kind, "1", "t")["2026-12-27"]["p"]) == 48
+
+
+def test_fichier_illisible_jamais_ecrase(tmp_path, monkeypatch):
+    h = historique.Historique(str(tmp_path))
+    args = (historique.CURVES[0], "1", "t", date(2026, 11, 1), date(2026, 11, 2), curve("2026-11-01", 48), date(2026, 12, 1))
+    assert h.add(*args)
+    monkeypatch.setattr(h, "_read", lambda *a: (_ for _ in ()).throw(PermissionError()))
+    before = (tmp_path / historique.pair_id("1", "t")).read_bytes()
+    assert not h.add(*args)
+    assert (tmp_path / historique.pair_id("1", "t")).read_bytes() == before
+
+
+def test_sans_volume_historique_desactive(server):
+    data = json.loads(get(server[0], HISTORY, H)[2])
+    assert data["actif"] is False and data["jours"] == {}

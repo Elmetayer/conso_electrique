@@ -1,8 +1,8 @@
 import './compat.js';
 import './style.css';
 import { aggregate, apiRange, isoDay, marginals, mergePoints, stepMinutes, summarize, toCsv } from './data.js';
-import { fetchBudget, fetchLoadCurve } from './api.js';
-import { addDays, missingChunks, pointsOf, reachableDays } from './days.js';
+import { eraseHistory, fetchBudget, fetchHistory, fetchLoadCurve, tokenPrms } from './api.js';
+import { addDays, countDays, missingChunks, nextDay, pointsOf, previousDay, proposeRange, reachableDays, recentDays } from './days.js';
 import { COMPARE_COLORS, ECO_COLORS, ECO_LABELS, batteryProfileChart, compareProfileChart, batteryWeekChart, capturedChart, coverageChart, lifetimeChart, sweepChart, dailyCostChart, exportCsv, exportPng, exportSvg, fmtCo2, longHeatmap, monthHeatmap, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
 import { demoPoints } from './demo.js';
 import { bindFileImport } from './import-form.js';
@@ -25,7 +25,6 @@ const TARIFF_KEY = 'optiwatt.tarif'; // tarif saisi : { kind, base, hp, hc, rang
 const TENSION_SORT_KEY = 'optiwatt.tri-tension'; // classement du tableau des demi-heures en tension
 const THRESHOLD_KEY = 'optiwatt.seuil'; // seuil de déficit (MW) de la section Tension réseau
 const COMPARE_VIEW_KEY = 'optiwatt.vue-comparaison'; // vue de la comparaison de deux PRM (side, delta, profile)
-const COMPARE_API_MAX_DAYS = 30; // par l'API, B se charge sur les 30 derniers jours de la période de A au plus
 /** Largeur d'un graphique de .battery-grid : une demi-largeur, ou toute la largeur quand la grille passe sur une colonne. */
 const pairWidth = (width) => (window.matchMedia('(max-width: 760px)').matches ? width : width / 2);
 const panels = [];
@@ -50,6 +49,8 @@ const cache = {
 const DAYS_KEY = 'optiwatt.jours|';
 /** Jours déjà chargés pour ce PRM, sur l'appareil ou pendant la session. */
 const loadedDays = (prm) => ({ ...cache.get(DAYS_KEY + prm), ...store.get(DAYS_KEY + prm) });
+/** Jours de l'historique du relais qu'il est inutile de redemander. */
+const finalDays = (history) => Object.fromEntries(Object.entries(history?.jours ?? {}).filter(([d]) => !history.provisoires.includes(d)));
 /** Efface de l'appareil les mesures gardées par fetchCurve (case « Mémoriser » décochée). */
 function forgetDays() {
   try {
@@ -61,15 +62,19 @@ function forgetDays() {
  * Courbe de charge d'un PRM sur [dateDebut, dateFin[. Seuls les jours pas encore chargés sont demandés, par
  * tranches de 7 jours au plus, l'une après l'autre : conso.boris.sh n'admet que 1 à 3 appels par jour et par PRM.
  * Si un appel est refusé, on s'arrête là et on renvoie les jours disponibles, avec la raison dans `origin`.
- * Les jours chargés sont gardés sur l'appareil si « Mémoriser » est coché, sinon pendant la session.
+ * Le relais garde chaque jour chargé pour ce couple PRM + token ; on commence donc par lire cet historique.
+ * Les jours récents restent aussi sur l'appareil si « Mémoriser » est coché, sinon pendant la session.
  */
 async function fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus = () => {} }) {
   const key = DAYS_KEY + prm;
   const today = new Date().toLocaleDateString('sv-SE');
   const kept = document.getElementById('api-form').remember.checked ? store : cache;
-  let days = loadedDays(prm);
+  onStatus('Lecture de l’historique…');
+  const history = await fetchHistory({ prm, token, baseUrl: proxy, dateDebut, dateFin });
+  let days = { ...loadedDays(prm), ...finalDays(history) };
   const chunks = missingChunks(days, dateDebut, dateFin);
-  const series = [];
+  // Jours récents incomplets : affichés faute de mieux, mais redemandés
+  const series = history ? [pointsOf(Object.fromEntries(history.provisoires.map((d) => [d, history.jours[d]])), dateDebut, dateFin)] : [];
   let calls = 0; let relayHits = 0; let stopped = null;
   for (const [i, c] of chunks.entries()) {
     onStatus(chunks.length > 1 ? `Récupération des données… (tranche ${i + 1} sur ${chunks.length})` : 'Récupération des données…');
@@ -79,7 +84,7 @@ async function fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus = ()
       if (pts.fromRelayCache) relayHits += 1;
       series.push(pts);
       days = addDays(days, pts, c, today);
-      kept.set(key, days);
+      kept.set(key, recentDays(days));
     } catch (err) {
       stopped = err;
       break;
@@ -88,7 +93,7 @@ async function fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus = ()
   const points = mergePoints([pointsOf(days, dateDebut, dateFin), ...series]);
   if (!points.length) throw stopped ?? new Error('Aucune donnée sur cette période (Enedis publie les données de la veille chaque matin).');
   const origin = stopped ? ` — période incomplète : ${stopped.message}`
-    : !calls ? ' — déjà chargées, aucun nouvel appel'
+    : !calls ? ` — déjà ${history ? 'enregistrées' : 'chargées'}, aucun nouvel appel`
     : relayHits === calls ? ' — servies par le cache du relais, sans nouvel appel à Enedis'
     : chunks.length > 1 ? ` — ${calls} appels au relais` : '';
   return { points, origin, partial: Boolean(stopped) };
@@ -765,15 +770,15 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
     const btn = cForm.querySelector('[type=submit]');
     btn.disabled = true;
     try {
-      // Période de B : la fin de la période de A, sur autant de jours que le permettent la limite de l'API
+      // Période de B : la fin de la période de A, sur autant de jours que le permettent l'historique de B
       // et les appels restants aujourd'hui pour ce PRM (seuls les jours pas encore chargés sont demandés)
       const s = summarize(state.points);
       const dateFin = isoDay(new Date(Date.parse(`${s.to}T00:00:00Z`) + 86_400_000)); // lendemain du dernier jour de A (exclu)
-      let n = Math.min(s.days, COMPARE_API_MAX_DAYS);
-      cStatus('Vérification des appels restants…');
-      const b = await fetchBudget({ prm, baseUrl: relayUrl() });
+      let n = Math.min(s.days, 30); // relais qui ne dit pas ce qu'il reste
+      cStatus('Lecture de l’historique et des appels restants…');
+      const [b, history] = await Promise.all([fetchBudget({ prm, baseUrl: relayUrl() }), fetchHistory({ prm, token, baseUrl: relayUrl() })]);
       if (b) {
-        n = reachableDays(loadedDays(prm), dateFin, b.possible, n);
+        n = reachableDays({ ...loadedDays(prm), ...finalDays(history) }, dateFin, b.possible, s.days);
         if (!n) {
           cStatus(`${b.pause_s ? 'Les appels à conso.boris.sh sont suspendus par précaution pour quelques heures' : "Plus d'appel possible aujourd'hui pour ce PRM"} : importe plutôt le fichier Enedis du PRM B, ou reviens ${b.pause_s ? 'plus tard' : 'demain'}.`, 'error');
           return;
@@ -782,7 +787,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       const { dateDebut } = apiRange(dateFin, n);
       const { points, origin, partial } = await fetchCurve({ prm, token, proxy: relayUrl(), dateDebut, dateFin, onStatus: cStatus });
       setCompare(points, `PRM ${prm}`);
-      const shorter = n < s.days ? ` B est chargé sur les ${n} derniers jours de la période de A (${n < Math.min(s.days, COMPARE_API_MAX_DAYS) ? "appels restants aujourd'hui" : `${COMPARE_API_MAX_DAYS} jours au plus par l'API`}) ; pour comparer toute la période, importe le fichier Enedis de B.` : '';
+      const shorter = n < s.days ? ` B est chargé sur les ${n} derniers jours de la période de A (ce que permettent son historique et les appels restants aujourd'hui) ; pour comparer toute la période, importe le fichier Enedis de B.` : '';
       cStatus(`PRM B : ${points.length} mesures (${dateDebut} → ${dateFin})${origin}.${shorter}`, partial ? 'error' : 'ok');
     } catch (err) {
       cStatus(err.message, 'error');
@@ -1002,82 +1007,175 @@ const apiPanel = makePanel(document.getElementById('panel-api'), {
   // Les anciennes URL de Worker Cloudflare (bloqué par conso.boris.sh) sont ignorées
   const savedProxy = saved.proxy && !/workers\.dev/.test(saved.proxy) ? saved.proxy : '';
   apiForm.proxy.value = savedProxy || ENV_PROXY;
-  apiForm.end.value = new Date().toLocaleDateString('sv-SE'); // AAAA-MM-JJ en heure locale
-  apiForm.end.max = apiForm.end.value;
-  apiForm.days.addEventListener('input', () => (apiForm.daysOut.value = apiForm.days.value));
   apiForm.querySelector('[data-toggle-token]').addEventListener('click', () => {
     apiForm.token.type = apiForm.token.type === 'password' ? 'text' : 'password';
   });
   for (const name of ['cap', 'agg', 'step']) apiForm[name].addEventListener('change', () => apiPanel.render());
 })();
 
-// ---------- Budget d'appels du jour ----------
-let budget = null;
-/** Affiche les appels restants et limite la durée proposée à ce qu'ils permettent. */
-function showBudget() {
-  const el = apiForm.querySelector('[data-budget]');
-  el.hidden = !budget;
-  let max = 30;
-  if (budget) {
-    const prm = apiForm.prm.value.trim();
-    const { possible, pause_s: pause, relais, visiteur } = budget;
-    const reach = apiForm.end.value ? reachableDays(loadedDays(prm), apiForm.end.value, possible) : 0;
-    max = reach || 7;
-    const left = (q, who) => `${+q.restant} sur ${+q.limite} pour ${who}`;
-    const parts = [budget.prm && left(budget.prm, 'ce PRM'), left(relais, 'tout le site')].filter(Boolean);
-    if (visiteur.restant < (budget.prm?.restant ?? possible)) parts.push(left(visiteur, 'ta connexion'));
-    const outlook = reach ? `Tu peux afficher jusqu'à <strong>${reach} jour${reach > 1 ? 's' : ''}</strong>.`
-      : `${pause ? `Les appels sont suspendus par précaution pendant encore ${Math.ceil(pause / 3600)} h.` : "Plus de nouvel appel possible aujourd'hui."} Tu peux passer par l'<a href="#import" data-go-import>import d'un fichier Enedis</a>, ou revenir ${pause ? 'plus tard' : 'demain'}.`;
-    el.innerHTML = `Appels restants aujourd'hui : ${parts.join(', ')}. ${outlook}`;
-    el.dataset.kind = reach ? '' : 'error';
+// ---------- Étapes : 1. le couple PRM + token, 2. la période proposée d'après l'historique et les appels restants ----------
+const rangeEl = apiForm.querySelector('[data-range]');
+const historyEl = apiForm.querySelector('[data-history]');
+const budgetEl = apiForm.querySelector('[data-budget]');
+const eraseBtn = apiForm.querySelector('[data-history-erase]');
+const goBtn = apiForm.querySelector('[data-go]');
+const frDay = (d) => d.split('-').reverse().join('/');
+const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+const credentials = () => ({ prm: apiForm.prm.value.trim(), token: apiForm.token.value.trim(), proxy: apiForm.proxy.value.trim() });
+/** Compteur de l'étape 2 : { prm, token, proxy, known, history, budget, plage }, ou null à l'étape 1. */
+let meter = null;
+let meterRequest = 0;
+
+function backToStep1() {
+  meterRequest += 1; // une réponse encore attendue ne concerne plus ce couple
+  meter = null;
+  rangeEl.hidden = rangeEl.disabled = true;
+  goBtn.textContent = 'Continuer';
+  goBtn.disabled = false;
+}
+
+/** Lit l'historique du relais et les appels restants pour le couple saisi, puis affiche l'étape 2. */
+async function loadMeter({ keepRange = false } = {}) {
+  const c = credentials();
+  const id = ++meterRequest;
+  const [history, budget] = await Promise.all([fetchHistory({ ...c, baseUrl: c.proxy }), fetchBudget({ prm: c.prm, baseUrl: c.proxy })]);
+  if (id !== meterRequest) return false;
+  const today = new Date().toLocaleDateString('sv-SE'); // AAAA-MM-JJ en heure locale
+  meter = { ...c, history, budget,
+    known: { ...loadedDays(c.prm), ...finalDays(history) },
+    plage: history?.plage_api ?? { debut: apiRange(today, 730).dateDebut, fin: today } };
+  rangeEl.hidden = rangeEl.disabled = false;
+  goBtn.textContent = 'Afficher';
+  const oldest = Object.keys(meter.known).sort()[0];
+  apiForm.start.min = apiForm.end.min = oldest < meter.plage.debut ? oldest : meter.plage.debut;
+  apiForm.start.max = apiForm.end.max = previousDay(meter.plage.fin);
+  showHistory();
+  if (keepRange) showRange(); else proposePeriod();
+  return true;
+}
+
+/** Remplit les dates avec la plus longue période affichable aujourd'hui. */
+function proposePeriod() {
+  const { known, plage, budget } = meter;
+  // Sans relais qui compte les appels : 3 au plus, la limite de conso.boris.sh
+  const range = proposeRange(known, plage, budget?.possible ?? 3) ?? apiRange(plage.fin, 7);
+  apiForm.start.value = range.dateDebut;
+  apiForm.end.value = previousDay(range.dateFin);
+  showRange();
+}
+
+function showHistory() {
+  const { history } = meter;
+  const stored = Object.keys(history?.jours ?? {}).filter((d) => history.jours[d]).sort();
+  eraseBtn.hidden = !Object.keys(history?.jours ?? {}).length;
+  if (!history) historyEl.textContent = "Ce relais ne garde pas d'historique : seuls les jours chargés dans ce navigateur sont connus.";
+  else if (!stored.length) historyEl.textContent = 'Aucune mesure enregistrée sur le relais pour ce couple PRM et token.';
+  else {
+    const holes = countDays(stored[0], nextDay(stored.at(-1))) - stored.length;
+    historyEl.textContent = `Déjà enregistré sur le relais : ${plural(stored.length, 'jour')}, du ${frDay(stored[0])} au ${frDay(stored.at(-1))}${holes ? ` (${plural(holes, 'jour')} sans mesure ou à charger entre les deux)` : ''}.`;
   }
-  apiForm.days.max = max; // le navigateur ramène la valeur au maximum si besoin
-  apiForm.daysOut.value = apiForm.days.value;
 }
-let budgetRequest = 0;
-async function refreshBudget() {
-  const prm = apiForm.prm.value.trim();
-  const id = ++budgetRequest;
-  const b = await fetchBudget({ prm: /^\d{14}$/.test(prm) ? prm : '', baseUrl: relayUrl() });
-  if (id !== budgetRequest) return; // une demande plus récente est partie
-  budget = b;
-  showBudget();
+
+/** Dit ce que coûte la période choisie, au regard des appels restants. */
+function showRange() {
+  const { known, budget, plage } = meter;
+  const start = apiForm.start.value; const end = apiForm.end.value;
+  const wrong = start && end && start > end;
+  apiForm.end.setCustomValidity(wrong ? 'La fin doit être après le début.' : '');
+  if (!start || !end || wrong) { budgetEl.textContent = wrong ? 'La fin doit être après le début.' : 'Choisis un début et une fin.'; budgetEl.dataset.kind = 'error'; return; }
+  const dateFin = nextDay(end);
+  const total = countDays(start, dateFin);
+  const calls = missingChunks(known, start, dateFin).length;
+  let toLoad = 0;
+  for (let d = start; d < dateFin; d = nextDay(d)) if (!(d in known)) toLoad += 1;
+  const parts = [`Période de ${plural(total, 'jour')} : ${!toLoad ? "tout est déjà chargé, aucun appel à l'API"
+    : `${toLoad === total ? 'tout est' : `${plural(toLoad, 'jour')} ${toLoad > 1 ? 'sont' : 'est'}`} à demander à l'API, en ${plural(calls, 'appel')}`}.`];
+  if (budget) {
+    const { possible, pause_s: pause, prm, relais, visiteur } = budget;
+    if (pause) parts.push(`Les appels sont suspendus par précaution pendant encore ${Math.ceil(pause / 3600)} h.`);
+    else parts.push(`Appels restants aujourd'hui : ${+possible}${possible === prm?.restant ? ` sur ${+prm.limite} pour ce PRM`
+      : relais.restant <= visiteur.restant ? ' pour tout le site' : ' pour ta connexion'}.`);
+    if (toLoad && calls > possible) {
+      parts.push(possible ? "Les jours les plus récents seront chargés d'abord, le reste un autre jour."
+        : `${toLoad < total ? "Seuls les jours déjà enregistrés s'afficheront" : 'Rien à afficher pour cette période aujourd’hui'}. Tu peux aussi passer par l'<a href="#import" data-go-import>import d'un fichier Enedis</a>.`);
+    }
+  }
+  if (start < plage.debut && toLoad) parts.push(`L'API ne remonte sans doute pas avant le ${frDay(plage.debut)}.`);
+  budgetEl.innerHTML = parts.join(' ');
+  budgetEl.dataset.kind = budget && toLoad && calls > budget.possible ? 'error' : '';
 }
-apiForm.querySelector('[data-budget]').addEventListener('click', (e) => {
+
+budgetEl.addEventListener('click', (e) => {
   if (!e.target.closest('[data-go-import]')) return;
   e.preventDefault();
   selectTab('tab-csv');
 });
-apiForm.prm.addEventListener('change', refreshBudget);
-apiForm.proxy.addEventListener('change', refreshBudget);
-apiForm.end.addEventListener('change', showBudget);
-refreshBudget();
+for (const name of ['prm', 'token', 'proxy']) apiForm[name].addEventListener('input', backToStep1);
+for (const name of ['start', 'end']) apiForm[name].addEventListener('change', showRange);
+apiForm.querySelector('[data-range-reset]').addEventListener('click', proposePeriod);
+/** Après une comparaison : ce qu'il reste d'appels a pu changer. */
+const refreshBudget = () => (meter ? loadMeter({ keepRange: true }) : null);
 
-apiForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const prm = apiForm.prm.value.trim();
-  const token = apiForm.token.value.trim();
-  const proxy = apiForm.proxy.value.trim();
-  const { dateDebut, dateFin } = apiRange(apiForm.end.value, +apiForm.days.value);
+eraseBtn.addEventListener('click', async () => {
+  const { prm, token, proxy } = meter;
+  if (!window.confirm(`Effacer du relais, et de ce navigateur, toutes les mesures enregistrées pour le PRM ${prm} ? Les recharger demandera de nouveaux appels, 21 jours par jour au plus.`)) return;
+  eraseBtn.disabled = true;
+  try {
+    await eraseHistory({ prm, token, baseUrl: proxy });
+    store.set(DAYS_KEY + prm, null);
+    cache.set(DAYS_KEY + prm, null);
+    if (await loadMeter()) apiPanel.status('Historique effacé du relais et de ce navigateur.', 'ok');
+  } catch (err) {
+    apiPanel.status(err.message, 'error');
+  } finally {
+    eraseBtn.disabled = false;
+  }
+});
 
+function saveSettings() {
+  const { prm, token, proxy } = credentials();
   store.set(STORE_KEY, apiForm.remember.checked
     ? { prm, token, cap: +apiForm.cap.value, proxy }
     : { cap: +apiForm.cap.value, proxy });
   if (!apiForm.remember.checked) forgetDays();
+}
 
-  const btn = apiForm.querySelector('[type=submit]');
-  btn.disabled = true;
+/** Étape 1 : vérifie le couple sans appeler conso.boris.sh, puis propose une période. */
+async function openMeter() {
+  const { prm, token } = credentials();
+  const prms = tokenPrms(token);
+  if (prms && !prms.includes(prm)) {
+    apiPanel.status("Ce token ne donne pas accès à ce PRM : vérifie les deux, ou refais le consentement sur conso.boris.sh.", 'error');
+    return;
+  }
+  goBtn.disabled = true;
+  apiPanel.status('Lecture de l’historique et des appels restants…');
+  if (!await loadMeter()) return; // le couple a changé entre-temps
+  goBtn.disabled = false;
+  apiPanel.status('');
+}
+
+apiForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  saveSettings();
+  if (!meter) { openMeter(); return; }
+
+  const { prm, token, proxy } = meter;
+  const dateDebut = apiForm.start.value;
+  const dateFin = nextDay(apiForm.end.value);
+  goBtn.disabled = true;
   try {
     const { points, origin, partial } = await fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus: (m) => apiPanel.status(m) });
     apiPanel.setPoints(points, { label: `PRM ${prm}` });
-    apiPanel.status(`${points.length} mesures (${dateDebut} → ${dateFin})${origin}.`, partial ? 'error' : 'ok');
+    apiPanel.status(`${points.length} mesures (du ${frDay(dateDebut)} au ${frDay(previousDay(dateFin))})${origin}.`, partial ? 'error' : 'ok');
   } catch (err) {
     apiPanel.status(err.message, 'error');
   } finally {
-    btn.disabled = false;
+    goBtn.disabled = false;
     refreshBudget();
   }
 });
+if (apiForm.prm.value && apiForm.token.value) openMeter(); // couple mémorisé : l'étape 2 s'ouvre d'elle-même
 
 // ---------- Onglet CSV ----------
 const csvForm = document.getElementById('csv-form');

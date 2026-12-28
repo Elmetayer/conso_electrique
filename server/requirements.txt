@@ -1,2 +1,3 @@
-# Aucune dépendance : le relais n'utilise que la bibliothèque standard Python.
-# Ce fichier permet à Railway de détecter un projet Python.
+# Seule dépendance hors bibliothèque standard : le chiffrement de l'historique (historique.py).
+# Ce fichier permet aussi à Railway de détecter un projet Python.
+cryptography>=44,<52
