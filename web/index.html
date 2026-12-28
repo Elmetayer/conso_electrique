@@ -540,9 +540,9 @@
       <div class="decompose-inputs">
         <fieldset>
           <legend>Appareils mesurés</legend>
-          <p class="market-note">La courbe de charge d'un appareil (prise connectée, sous-compteur…), retirée du total. Trois appareils au plus.</p>
+          <p class="market-note">La courbe de charge d'un appareil (prise connectée, sous-compteur…), retirée du total. Trois appareils au plus, ajoutés l'un après l'autre ; plusieurs fichiers choisis ensemble sont mis bout à bout.</p>
           <ul class="device-list" data-d-devices></ul>
-          <label class="file">Ajouter un appareil (CSV ou Excel) <input type="file" data-d-device-file accept=".csv,.txt,.tsv,.xlsx,.xls,.zip,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/zip" /></label>
+          <label class="file">Ajouter un appareil (CSV ou Excel) <input type="file" multiple data-d-device-file accept=".csv,.txt,.tsv,.xlsx,.xls,.zip,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/zip" /></label>
           <span class="status" data-d-device-status role="status"></span>
         </fieldset>
         <fieldset>
@@ -554,7 +554,7 @@
             <option value="signal-file">Autre signal (mon fichier)</option>
           </select></label>
           <label data-d-dept-wrap>Département <select data-d-dept></select></label>
-          <label class="file" data-d-signal-file-wrap>Fichier : une date et une valeur par ligne, au moins une par jour <input type="file" data-d-signal-file accept=".csv,.txt,.tsv,.xlsx,.xls,.zip,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/zip" /></label>
+          <label class="file" data-d-signal-file-wrap>Fichier : une date et une valeur par ligne, au moins une par jour <input type="file" multiple data-d-signal-file accept=".csv,.txt,.tsv,.xlsx,.xls,.zip,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/zip" /></label>
           <label data-d-threshold-wrap>Température sous laquelle tu chauffes <select data-d-threshold></select></label>
           <span class="status" data-d-signal-status role="status"></span>
         </fieldset>

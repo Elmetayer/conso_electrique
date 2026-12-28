@@ -98,7 +98,7 @@ export async function readFiles(bytes, name = '', nested = false) {
 // ---------- Dates et nombres ----------
 
 const DATE_RE = /^(?:(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})|(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2}))(?:(?:\s*T\s*|\s+(?:à\s+)?)(.+))?$/i;
-const TIME_RE = /^(\d{1,2})\s*[:h]\s*(\d{2})?(?:\s*[:m]\s*(\d{2})(?:[.,]\d+)?)?\s*(Z|UTC|GMT|[+-]\d{2}:?\d{2})?$/i;
+const TIME_RE = /^(\d{1,2})\s*[:h]\s*(\d{2})?(?:\s*[:m]\s*(\d{2})(?:[.,]\d+)?)?\s*([ap]m)?\s*(Z|UTC|GMT|[+-]\d{2}:?\d{2})?$/i;
 
 const lastSunday = (year, month) => {
   const d = new Date(Date.UTC(year, month + 1, 0));
@@ -113,18 +113,21 @@ function parisOffset(ms) {
 function readTime(raw) {
   const m = String(raw).trim().match(TIME_RE);
   if (!m || +m[1] > 24 || +(m[2] ?? 0) > 59 || (+m[1] === 24 && +(m[2] ?? 0) > 0)) return null;
+  if (m[4] && (+m[1] < 1 || +m[1] > 12)) return null;
+  const hour = m[4] ? (+m[1] % 12) + (/p/i.test(m[4]) ? 12 : 0) : +m[1];
   // Z ou +00:00 : heure UTC, à ramener en heure française. Les autres décalages accompagnent une heure déjà locale.
-  return { ms: ((+m[1] * 60 + +(m[2] ?? 0)) * 60 + +(m[3] ?? 0)) * 1000, utc: /^(z|utc|gmt|[+-]00:?00)$/i.test(m[4] ?? '') };
+  return { ms: ((hour * 60 + +(m[2] ?? 0)) * 60 + +(m[3] ?? 0)) * 1000, utc: /^(z|utc|gmt|[+-]00:?00)$/i.test(m[5] ?? '') };
 }
 
-/** Lit une cellule de date et/ou d'heure -> { day?: ms, ms?: ms depuis minuit, utc?: boolean } ou null. Jour avant mois. */
+/** Lit une cellule de date et/ou d'heure -> { day?: ms, ms?: ms depuis minuit, utc?: boolean } ou null. Jour avant mois, sauf avec AM / PM (format américain). */
 export function readWhen(raw) {
   const s = String(raw ?? '').trim();
   const time = readTime(s);
   if (time) return time;
   const m = s.match(DATE_RE);
   if (!m) return null;
-  const [y, mo, d] = m[1] ? [+m[1], +m[2], +m[3]] : [+m[6] + (m[6].length === 2 ? 2000 : 0), +m[5], +m[4]];
+  const us = /\d\s*[ap]m\b/i.test(m[7] ?? '');
+  const [y, mo, d] = m[1] ? [+m[1], +m[2], +m[3]] : [+m[6] + (m[6].length === 2 ? 2000 : 0), us ? +m[4] : +m[5], us ? +m[5] : +m[4]];
   const day = Date.UTC(y, mo - 1, d);
   if (mo < 1 || mo > 12 || new Date(day).getUTCDate() !== d) return null;
   if (m[7] == null) return { day };
@@ -147,9 +150,14 @@ function readValue(raw, unit) {
   return readNumber(raw) * (cell && unit ? kilo(cell) / kilo(unit) : 1);
 }
 
-/** Date Excel restée en nombre de jours dans un CSV (45658,003472). */
+/** Date écrite comme un nombre : jours d'Excel (45658,003472), AAAAMMJJ, AAAAMMJJHH ou AAAAMMJJHHMM, secondes ou millisecondes Unix. */
 function readSerial(raw) {
+  const s = String(raw ?? '').trim();
+  const c = s.match(/^(20\d{2})(\d{2})(\d{2})(?:(\d{2})(\d{2})?)?$/);
+  if (c) return readWhen(`${c[1]}-${c[2]}-${c[3]}${c[4] ? ` ${c[4]}:${c[5] ?? '00'}` : ''}`);
   const n = readNumber(raw);
+  const unix = n > 1e12 && n < 2e12 ? Math.round(n / 1000) * 1000 : n > 1e9 && n < 2e9 ? Math.round(n) * 1000 : null;
+  if (unix) return { day: unix - (unix % 86_400_000), ms: unix % 86_400_000, utc: true };
   if (!(n > 30_000 && n < 80_000)) return null;
   const ms = Date.UTC(1899, 11, 30) + Math.round(n * 86_400) * 1000;
   const inDay = ms % 86_400_000;
@@ -163,9 +171,10 @@ const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 const isStart = (n) => /\b(debut|start|from|depuis)\b/.test(n);
 /** Ressemblance d'un titre (normalisé) avec une colonne de date : 0 = aucune. */
 function dateScore(n) {
-  if (/horodat|timestamp|datetime/.test(n)) return 5;
+  if (/horodat|timestamp|datetime|^aaaammjj/.test(n)) return 5;
   if (/\b(fin|end)\b/.test(n)) return 4;
   if (isStart(n)) return 2;
+  if (/^last (changed|updated)$/.test(n)) return 3; // Home Assistant
   return /\b(date|jour|heure|time|day|hour|periode)\b/.test(n) ? 3 : 0;
 }
 /** Ressemblance d'un titre (normalisé) avec une colonne de consommation : 0 = aucune. */
@@ -173,11 +182,12 @@ function valueScore(n) {
   if (/\b(prm|pdl|id|identifiant|nature|type|statut|pas|index|indice|grandeur|etape|unite|unit|prix|price|cout|cost|temperature|tarif)\b|€|euro/.test(n)) return 0;
   if (/\b(production|produit|injection|injectee?|surplus|export)\b/.test(n)) return 0;
   if (/\b(valeur|value|puissances?|power|consommations?|conso|consumption|energie|energy|soutiree?)\b/.test(n)) return 3;
-  return unitOf(n) ? 2 : 0;
+  return unitOf(n) || /^(state|mean|moyenne)$/.test(n) ? 2 : 0; // state, mean : Home Assistant
 }
 /** Même ressemblance pour un signal explicatif : une température ou une valeur de n'importe quelle nature. */
 function signalScore(n) {
   if (/\b(temperatures?|temp|t ?moy(enne)?)\b|°c/.test(n)) return /\b(min|max|minimales?|maximales?)\b/.test(n) ? 3 : 4;
+  if (/^(t|tm)$/.test(n)) return 4; // Météo-France
   if (/\b(signal|mesure)\b/.test(n)) return 3;
   return valueScore(n);
 }
@@ -279,6 +289,10 @@ export function guessLayout(rows, { signal = false } = {}) {
   const { header, first } = found;
   const columns = describeColumns(rows, header, first);
   const doubts = [];
+  const sensor = columns.find((c) => /^(entity id|statistic id|num poste)$/.test(c.name));
+  if (sensor && new Set(rows.slice(first).map((r) => String(r[sensor.index] ?? '').trim()).filter(Boolean)).size > 1) {
+    throw new ImportError(`Ce fichier mélange plusieurs capteurs (colonne « ${sensor.label} »). Gardez-en un seul.`);
+  }
 
   let date = pick(columns.filter((c) => c.kind === 'full' || c.kind === 'blocks'), (c) => dateScore(c.name));
   let time = null;
@@ -303,14 +317,16 @@ export function guessLayout(rows, { signal = false } = {}) {
   if (signal) unit = null;
   else if (!unit) {
     const max = Math.max(...value.column.cells.map(readNumber).filter(Number.isFinite));
-    if (max >= 50) unit = 'W';
-    if (max < 50 || /energie|energy|conso/.test(value.column.name)) doubts.push('unit');
+    const index = isIndex(value.column.cells.map(readNumber).filter(Number.isFinite)); // kWh ou Wh, à demander
+    if (max >= 50 && !index) unit = 'W';
+    if (max < 50 || index || /energie|energy|conso/.test(value.column.name)) doubts.push('unit');
   }
 
   const when = time?.column ?? date.column;
   let stamp = null;
   if (/horodat|\b(fin|end)\b|releve/.test(when.name)) stamp = 'end';
   else if (isStart(when.name)) stamp = 'start';
+  if (signal && when.kind === 'day') stamp = 'start'; // une valeur par jour vaut pour ce jour
   return {
     header, first, columns, doubts, signal,
     layout: { date: date.column.index, time: time?.column.index ?? null, value: value.column.index, unit, stamp },
@@ -322,10 +338,59 @@ export function guessLayout(rows, { signal = false } = {}) {
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 
+/** Compteur qui ne fait que monter (index), à de rares remises à zéro près. Une courbe de charge monte et descend. */
+function isIndex(values) {
+  if (values.length < 24) return false;
+  let up = 0; let down = 0;
+  for (let i = 1; i < values.length; i++) { if (values[i] > values[i - 1]) up++; else if (values[i] < values[i - 1]) down++; }
+  return up >= Math.max(3, 10 * down) && down <= values.length * 0.01;
+}
+
+/** Relevés à des instants quelconques : un capteur qui n'écrit que lorsque sa valeur change, par exemple. */
+function isIrregular(points, step) {
+  if (points.length < 24) return false;
+  let regular = 0;
+  for (let i = 1; i < points.length; i++) if (Math.abs((points[i].t - points[i - 1].t) / MINUTE - step) <= step * 0.1) regular++;
+  // Des heures rondes à pas variable viennent d'un compteur qui a changé de pas, pas d'un capteur.
+  const offGrid = points.filter((p) => p.t.getTime() % (5 * MINUTE)).length;
+  return regular < (points.length - 1) * 0.8 && offGrid > points.length * 0.2;
+}
+
+const IRREGULAR_STEP = 10; // minutes
+const MAX_HOLD = 2 * DAY; // sans nouvelle d'un capteur au-delà, sa valeur n'est plus connue
+
+/** Moyenne, au pas `step`, de valeurs tenues chacune de `from` à `to` (ms), triées et sans recouvrement. */
+function resample(segments, step) {
+  const size = step * MINUTE;
+  const cells = new Map();
+  for (const { from, to, v } of segments) {
+    for (let c = Math.floor(from / size); c * size < to; c++) {
+      const len = Math.min(to, (c + 1) * size) - Math.max(from, c * size);
+      const a = cells.get(c) ?? { len: 0, sum: 0 };
+      a.len += len; a.sum += len * v;
+      cells.set(c, a);
+    }
+  }
+  return [...cells].filter(([, a]) => a.len >= size / 2).map(([c, a]) => ({ t: new Date((c + 1) * size), v: a.sum / a.len }));
+}
+
+/** Durées entre deux relevés voisins ; celles qui contiennent une ligne sans valeur (capteur indisponible) s'arrêtent là. */
+function spans(points, breaks) {
+  const stops = [...breaks].sort((a, b) => a - b);
+  let k = 0;
+  return points.slice(1).map((p, i) => {
+    const from = points[i].t.getTime(); const end = p.t.getTime();
+    while (k < stops.length && stops[k] <= from) k++;
+    const to = k < stops.length && stops[k] < end ? stops[k] : end;
+    return { from, to, end, before: points[i].v, after: p.v };
+  }).filter((s) => s.to > s.from && s.end - s.from <= MAX_HOLD);
+}
+
 /** Mesures brutes d'un bloc de lignes, dans l'ordre du fichier. */
 function readBlock(rows, { date, time, value, unit }) {
   const items = [];
   let empty = 0;
+  const breaks = [];
   let current = null; // jour en cours, quand il est seul sur sa ligne
   for (const row of rows) {
     const cell = row[date];
@@ -345,7 +410,7 @@ function readBlock(rows, { date, time, value, unit }) {
       if (Number.isNaN(v)) continue;
       w = { ...w, ms: 0 }; // minuit, écrit sans heure par certains tableurs
     }
-    if (Number.isNaN(v)) { empty++; continue; }
+    if (Number.isNaN(v)) { empty++; breaks.push(w.day + w.ms + (w.utc ? parisOffset(w.day + w.ms) * MINUTE : 0)); continue; }
     items.push({ day: w.day, ms: w.ms, utc: w.utc, v });
   }
   // « 18/11 00:00 » à côté de « 18/11 23:30 » : ce minuit termine la journée, il appartient au lendemain.
@@ -358,7 +423,7 @@ function readBlock(rows, { date, time, value, unit }) {
     if (it.utc) t += parisOffset(t) * MINUTE;
     return { t: new Date(t), v: it.v };
   }).sort((a, b) => a.t - b.t);
-  return { points, empty };
+  return { points, empty, breaks };
 }
 
 /** Sépare la consommation du reste quand un fichier mélange plusieurs grandeurs (colonne « Grandeur métier »). */
@@ -367,6 +432,29 @@ function keepConsumption(rows, columns) {
   if (!c) return rows;
   const isConso = (r) => /^conso?/.test(norm(r[c.index]));
   return rows.some(isConso) ? rows.filter((r) => isConso(r) || !filled(r) || norm(r[c.index]) === c.name) : rows;
+}
+
+/**
+ * Deux sortes de fichiers d'appareil ou de capteur qui ne sont pas une valeur par intervalle : index d'énergie
+ * cumulée, et relevés irréguliers. Rend le résultat d'extractPoints, ou null pour un fichier ordinaire.
+ */
+function readSpecial({ points, empty, breaks }, step, guess, layout) {
+  const unit = guess.signal ? null : layout.unit ?? 'W';
+  const kilo = unit?.startsWith('k') ? 1000 : 1;
+  const energy = Boolean(unit?.endsWith('h'));
+  const irregular = isIrregular(points, step);
+  const index = energy && isIndex(points.map((p) => p.v));
+  if (!irregular && !(index && step <= 60)) return null;
+  if (energy && !index) throw new ImportError("Ce fichier donne des énergies à des instants irréguliers : la durée de chaque mesure est inconnue. Choisissez un export en puissance (W), ou à pas fixe.");
+  const held = spans(points, breaks);
+  const segments = index
+    // énergie entre deux relevés -> puissance moyenne ; une baisse est une remise à zéro
+    ? held.filter((s) => s.after >= s.before).map((s) => ({ from: s.from, to: s.end, v: ((s.after - s.before) * kilo * 3_600_000) / (s.end - s.from) }))
+    : held.map((s) => ({ from: s.from, to: s.to, v: s.before * kilo }));
+  const size = irregular ? IRREGULAR_STEP : step;
+  const out = resample(segments, size).map((p) => ({ t: p.t, v: Math.round(p.v * 1000) / 1000 }));
+  if (!out.length) throw new ImportError(NOTHING);
+  return { points: out, step: size, unit, stamp: 'end', empty, signal: Boolean(guess.signal), index, irregular };
 }
 
 /**
@@ -387,6 +475,8 @@ export function extractPoints(rows, guess, layout = guess.layout) {
   if (!read.length) throw new ImportError(NOTHING);
   const main = read.reduce((a, b) => (b.points.length > a.points.length ? b : a));
   const step = stepMinutes(main.points.filter((p, i, all) => !i || +p.t !== +all[i - 1].t));
+  const special = readSpecial(main, step, guess, layout);
+  if (special) return special;
   const seen = new Map(main.points.map((p) => [+p.t, p.v]));
   let points = main.points;
   let empty = main.empty;
@@ -403,7 +493,7 @@ export function extractPoints(rows, guess, layout = guess.layout) {
   if (guess.signal) {
     if (step > 1440) throw new ImportError('Ce fichier contient moins d\'une valeur par jour. Il en faut au moins une par jour.');
   } else if (step >= 1440) throw new ImportError(`Ce fichier contient des totaux journaliers. ${LOAD_CURVE_HINT}`);
-  else if (step > 60) throw new ImportError(`Ce fichier contient une mesure toutes les ${Math.round(step / 6) / 10} heures. ${LOAD_CURVE_HINT}`.replace('.', ','));
+  else if (step > 60) throw new ImportError(`Ce fichier contient une mesure toutes les ${String(Math.round(step / 6) / 10).replace('.', ',')} heures. ${LOAD_CURVE_HINT}`);
 
   // Le changement d'heure d'octobre répète quelques horodatages ; au-delà, plusieurs séries sont mélangées.
   const repeated = points.filter((p, i) => i && +p.t === +points[i - 1].t);
@@ -424,7 +514,7 @@ export function extractPoints(rows, guess, layout = guess.layout) {
   const factor = !unit ? 1 : (unit.startsWith('k') ? 1000 : 1) * (unit.endsWith('h') ? 60 / step : 1);
   // Arrondi au millième de watt : 0,412 × 1000 ne doit pas donner 411,99999.
   points = points.map((p) => ({ t: new Date(p.t.getTime() + shift), v: Math.round(p.v * factor * 1000) / 1000 }));
-  return { points, step, unit, stamp, empty, signal: Boolean(guess.signal) };
+  return { points, step, unit, stamp, empty, signal: Boolean(guess.signal), index: false, irregular: false };
 }
 
 /**
@@ -539,18 +629,22 @@ export function mergeGroups(groups) {
       empty: kept.reduce((n, f) => n + f.empty, 0),
       duplicates,
       signal: kept[0].signal,
+      index: kept.some((f) => f.index),
+      irregular: kept.some((f) => f.irregular),
     },
   };
 }
 
 /** « 1 440 mesures, pas de 30 min, kW convertis en W » (unit null = unités différentes selon les fichiers) */
-export function describeResult({ points, step, unit, stamp, empty, duplicates = 0, signal = false }) {
+export function describeResult({ points, step, unit, stamp, empty, duplicates = 0, signal = false, index = false, irregular = false }) {
   const n = (x) => x.toLocaleString('fr-FR');
   const s = (x) => (x > 1 ? 's' : '');
   return [
     `${n(points.length)} mesure${s(points.length)}`,
     step === 1440 ? 'une par jour' : `pas de ${n(Math.round(step))} min`,
     signal ? '' : unit === 'W' ? 'valeurs en W' : unit ? `${unit} convertis en W` : 'unités converties en W',
+    index ? "index cumulé converti en consommation de chaque intervalle" : '',
+    irregular ? 'relevés irréguliers ramenés à un pas fixe' : '',
     stamp === 'start' ? 'heures de début recalées sur la fin de mesure' : '',
     empty ? `${n(empty)} ligne${s(empty)} sans valeur ignorée${s(empty)}` : '',
     duplicates ? `${n(duplicates)} mesure${s(duplicates)} en double ignorée${s(duplicates)}` : '',
