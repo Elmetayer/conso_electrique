@@ -1,6 +1,7 @@
 // Calcul du simulateur de batterie en arrière-plan (la page reste réactive).
 // Messages reçus : { id, kind: 'run' | 'sweep', points, params, capacities? }
 // Messages envoyés : { id, progress } puis { id, result } ou { id, error }.
+import './compat.js';
 import { simulateBattery, simulateLifetime } from './battery.js';
 
 self.onmessage = ({ data }) => {
