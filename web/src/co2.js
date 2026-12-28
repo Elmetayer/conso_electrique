@@ -3,34 +3,15 @@
 // Conventions (cf. data.js) : heures murales de Paris stockées en UTC dans des Date.
 // - Intensité : horodatage = DÉBUT de l'intervalle (quart d'heure en temps réel, demi-heure en consolidé).
 // - Courbe Linky : horodatage = FIN de l'intervalle (t - pas → t).
-// ODRÉ accepte les appels directs du navigateur (CORS) : le relais n'est pas utilisé.
 
-import { parseTimestamp, stepMinutes } from './data.js';
+import { stepMinutes } from './data.js';
+import { fetchEco2mix, parseRecords } from './eco2mix.js';
 
 const Q = 15 * 60_000;
-const API = 'https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets';
-// Consolidé et définitif depuis 2012, puis temps réel pour les dernières semaines : les deux se suivent.
-const DATASETS = ['eco2mix-national-cons-def', 'eco2mix-national-tr'];
+const FIELD = 'taux_co2';
 
-/**
- * Enregistrements ODRÉ [{ date_heure (heure de Paris), taux_co2 }] -> Map(ms du début du quart d'heure -> g/kWh).
- * Une valeur vaut jusqu'à la suivante si elle est à la demi-heure ; doublons (heure d'hiver) moyennés.
- */
-export function parseCo2Records(records) {
-  const acc = new Map();
-  for (const { date_heure: ts, taux_co2: g } of records ?? []) {
-    const t = parseTimestamp(ts);
-    if (!t || !Number.isFinite(g)) continue;
-    const a = acc.get(t.getTime()) ?? { sum: 0, n: 0 };
-    a.sum += g; a.n += 1;
-    acc.set(t.getTime(), a);
-  }
-  const out = new Map([...acc].map(([t, a]) => [t, a.sum / a.n]));
-  for (const t of acc.keys()) {
-    if (t % (2 * Q) === 0 && !out.has(t + Q)) out.set(t + Q, out.get(t));
-  }
-  return out;
-}
+/** Enregistrements ODRÉ [{ date_heure (heure de Paris), taux_co2 }] -> Map(ms du début du quart d'heure -> g/kWh). */
+export const parseCo2Records = (records) => parseRecords(records, FIELD);
 
 /** Ajoute à chaque mesure l'intensité CO2 moyenne `g` (g/kWh) de son intervalle, ou null s'il en manque une partie. */
 export function attachCo2(points, intensity) {
@@ -61,23 +42,7 @@ export function summarizeCo2(points) {
 }
 
 /** Intensité sur [debut, fin[ (jours de Paris) : Map(ms du début du quart d'heure -> g/kWh). */
-export async function fetchCo2({ debut, fin }) {
-  const params = new URLSearchParams({
-    select: 'date_heure,taux_co2',
-    where: `date_heure >= date'${debut}' and date_heure < date'${fin}' and taux_co2 is not null`,
-    timezone: 'Europe/Paris',
-  });
-  const parts = await Promise.all(DATASETS.map(async (id) => {
-    let res;
-    try { res = await fetch(`${API}/${id}/exports/json?${params}`); }
-    catch { throw new Error('Intensité CO₂ : le service open data de RTE (ODRÉ) est injoignable.'); }
-    if (!res.ok) throw new Error(`Intensité CO₂ : le service open data de RTE (ODRÉ) répond une erreur ${res.status}.`);
-    return res.json();
-  }));
-  const intensity = parseCo2Records(parts.flat());
-  if (!intensity.size) throw new Error('Intensité CO₂ : aucune donnée éco2mix sur cette période.');
-  return intensity;
-}
+export const fetchCo2 = ({ debut, fin }) => fetchEco2mix({ debut, fin, field: FIELD, label: 'Intensité CO₂' });
 
 /** Intensité fictive (données d'exemple) : plus forte l'hiver et le soir, plus faible en milieu de journée. */
 export function demoCo2(points) {
