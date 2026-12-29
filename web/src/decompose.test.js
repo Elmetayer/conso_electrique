@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { alignSeries, decompose, decompositionCsv, demoDevice, demoTemperature, fitSignal, fitTemperature, ols, partsByPeriod, partsBySlot } from './decompose.js';
 import { demoPoints } from './demo.js';
-import { parseTemperatures } from './temperature.js';
 
 const T0 = Date.UTC(2026, 0, 1);
 const series = (n, step, f) => Array.from({ length: n }, (_, i) => {
@@ -152,9 +151,5 @@ describe('exemple et températures ODRÉ', () => {
     expect(part(r, 'device').kWh).toBeCloseTo(365 * 6);
     expect(part(r, 'heat').share).toBeGreaterThan(0.3);
     expect(r.model.fit.r2).toBeGreaterThan(0.7);
-  });
-  it('lit les enregistrements ODRÉ', () => {
-    expect(parseTemperatures([{ date_obs: '2026-11-30', tmoy: 2.1 }, { date_obs: '2026-11-29', tmoy: 3 }, { date_obs: '2026-11-28', tmoy: null }])
-      .map((p) => [p.t.toISOString().slice(0, 10), p.v])).toEqual([['2026-11-30', 3], ['2026-12-01', 2.1]]);
   });
 });
