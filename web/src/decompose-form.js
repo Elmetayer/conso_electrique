@@ -1,5 +1,6 @@
 // Bloc « Décomposer la consommation » d'un onglet : appareils mesurés, courbe explicative, résultats.
 // Les calculs sont dans decompose.js, les graphiques dans charts.js.
+import { isoDay } from './data.js';
 import { bindFileImport } from './import-form.js';
 import { decompose, decompositionCsv, demoDevice, demoTemperature, partsByPeriod, partsBySlot } from './decompose.js';
 import { DEPARTMENTS, fetchTemperature } from './temperature.js';
@@ -116,16 +117,16 @@ export function mountDecompose(root, { store, cache, getState, width, filePrefix
     if (temperature?.key === key) return temperature.points;
     if (demo) { temperature = { key, points: demoTemperature(points) }; return temperature.points; }
     const saved = cache.get(key);
-    if (saved) { temperature = { key, points: saved.map(([t, v]) => ({ t: new Date(t), v })) }; return temperature.points; }
+    if (saved) { temperature = { key, points: saved.map(([t, v, estimated]) => ({ t: new Date(t), v, estimated: Boolean(estimated) })) }; return temperature.points; }
     if (temperatureError) return null;
     if (pending === key) return null;
     pending = key;
     signalStatus('Chargement des températures…');
-    fetchTemperature({ code: dept.value, debut, fin }).then((series) => {
+    fetchTemperature({ code: dept.value, debut, fin }).then(({ points: series, partial }) => {
       if (pending !== key) return;
       pending = null;
-      temperature = { key, points: series };
-      if (series.length) cache.set(key, series.map((p) => [p.t.getTime(), p.v]));
+      temperature = { key, points: series, partial };
+      if (series.length && !partial) cache.set(key, series.map((p) => [p.t.getTime(), p.v, +Boolean(p.estimated)]));
       signalStatus('');
       render();
     }, (err) => {
@@ -163,7 +164,13 @@ export function mountDecompose(root, { store, cache, getState, width, filePrefix
   function modelNote({ model, days }) {
     if (!model) return null;
     const what = isTemperature() ? 'la température' : 'ce signal';
-    const latest = source.value === 'temperature' && !getState().demo ? ' Les températures par département sont publiées au début du mois suivant : pour les dernières semaines, importe un fichier de température.' : '';
+    const official = source.value === 'temperature' && !getState().demo;
+    const latest = !official ? '' : temperature?.partial
+      ? " Les températures officielles sont publiées au début du mois suivant, et Open-Meteo, qui complète les dernières semaines, n'a pas répondu : recharge la page plus tard ou importe un fichier de température."
+      : ' Pour les jours sans température, importe un fichier.';
+    const estimated = official ? (temperature?.points ?? []).filter((p) => p.estimated) : [];
+    const completed = estimated.length
+      ? ` Les températures officielles ne sont pas encore publiées à partir du ${dmy(isoDay(new Date(estimated[0].t.getTime() - 1)))} : ${plural(estimated.length, 'jour')} estimé${estimated.length > 1 ? 's' : ''} avec Open-Meteo.` : '';
     const text = {
       none: `Aucune valeur ${isTemperature() ? 'de température' : 'du signal'} sur la période affichée.${latest}`,
       short: `Pas assez de jours pour estimer l'effet de ${what} : ${model.days} jour${model.days > 1 ? 's complets' : ' complet'} en commun, il en faut ${model.needed}.${latest}`,
@@ -184,7 +191,7 @@ export function mountDecompose(root, { store, cache, getState, width, filePrefix
     bits.push(`Un jour sans ${without}, tu consommes environ ${fmt(fit.base, 1)} kWh${devices.length ? ', appareils mesurés déduits' : ''}.`);
     bits.push(`La température explique ${fmt(fit.r2 * 100)} % des variations d'un jour à l'autre.`);
     return {
-      text: bits.join(' ') + partial,
+      text: bits.join(' ') + completed + partial,
       warning: fit.assumed ? `La période compte trop peu de jours doux pour trouver le seuil de chauffage : ${fmt(fit.heat.limit)} °C est supposé, et la part du chauffage en dépend beaucoup. Charge une période avec des jours au-dessus de 18 °C, ou choisis le seuil toi-même.` : '',
     };
   }
