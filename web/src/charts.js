@@ -391,7 +391,8 @@ const STATE_COLORS = { ok: '#d6d3d1', deficit: '#f59e0b', eco: '#b91c1c' };
 /**
  * Chronologie de la tension : bande Ecowatt (gris = jour non archivé), déséquilibre du système
  * (bleu = excédent, orange = déficit, seuil en pointillés) et puissance consommée colorée selon
- * l'état du réseau. Trois graphiques empilés, même domaine et mêmes marges.
+ * l'état du réseau. Trois graphiques { eco, imb, conso } à empiler, chacun avec sa légende : même
+ * domaine et mêmes marges.
  * `points` = mesures enrichies par attachTension(), `state(pt)` = 'ok' | 'deficit' | 'eco'.
  */
 export function tensionChart(points, { width = 720, threshold = 600, state } = {}) {
@@ -435,10 +436,7 @@ export function tensionChart(points, { width = 720, threshold = 600, state } = {
       Plot.tip(data, Plot.pointerX({ x: (d) => d.x1, y: 'kw', channels: tipCh, format: { x: false, y: false } })),
     ],
   });
-  const div = document.createElement('div');
-  div.className = 'profile';
-  div.append(eco, imb, conso);
-  return div;
+  return { eco, imb, conso };
 }
 
 

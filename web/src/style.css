@@ -163,6 +163,14 @@ label.inline input[type=number] { width: 6.5rem; flex: 0 0 6.5rem; }
 .legend i { width: 0.75rem; height: 0.75rem; border-radius: 2px; display: inline-block; }
 .legend i.round { width: 0.65rem; height: 0.65rem; border-radius: 50%; }
 .legend i.ring { border: 2px solid; }
+/* Chronologie de la tension : chaque légende est collée à son graphique, alignée sur l'axe (marginLeft 56). */
+.tension-timeline .legend, .threshold { padding-left: 56px; margin: 0 0 0.9rem; }
+.threshold { flex-flow: row wrap; align-items: center; gap: 0.3rem 0.9rem; margin-top: -0.5rem; font-size: 0.85rem; font-weight: 400; color: var(--muted); }
+.threshold span { display: inline-flex; align-items: center; gap: 0.35rem; min-width: 13rem; }
+.threshold span i { width: 1.1rem; border-top: 2px dashed #b91c1c; }
+.threshold output { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.threshold input[type=range] { flex: 1 1 12rem; max-width: 24rem; min-width: 0; }
+@media (max-width: 640px) { .tension-timeline .legend, .threshold { padding-left: 0; } }
 .table-wrap { overflow-x: auto; }
 .table-wrap table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
 .table-wrap th { text-align: left; font-weight: 500; color: var(--muted); font-size: 0.8rem; padding: 0.35rem 0.5rem; }

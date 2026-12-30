@@ -195,16 +195,18 @@
           <div class="market-head">
             <h3>Chronologie</h3>
             <div class="inline-controls">
-              <label class="inline">Seuil de déficit (MW) <input data-threshold type="number" min="0" step="50" inputmode="numeric" /></label>
               <label class="inline" data-tension-week-wrap hidden>Semaine affichée <select data-tension-week></select></label>
             </div>
           </div>
-          <div class="legend" aria-hidden="true">
-            <span><i style="background:#4ade80"></i>Ecowatt vert</span><span><i style="background:#f59e0b"></i>orange</span><span><i style="background:#b91c1c"></i>rouge</span><span><i style="background:#e7e5e4"></i>non archivé</span>
-            <span><i style="background:#3b82f6"></i>excédent</span><span><i style="background:#ea580c"></i>déficit</span>
-            <span><i style="background:#d6d3d1"></i>conso hors tension</span><span><i style="background:#f59e0b"></i>conso en déficit</span><span><i style="background:#b91c1c"></i>conso en Ecowatt orange / rouge</span>
+          <div class="tension-timeline">
+            <div class="chart" data-tension-chart="eco"></div>
+            <div class="legend" aria-hidden="true"><span><i style="background:#15803d"></i>Ecowatt vert, production décarbonée</span><span><i style="background:#4ade80"></i>vert</span><span><i style="background:#f59e0b"></i>orange</span><span><i style="background:#b91c1c"></i>rouge</span><span><i style="background:#e7e5e4"></i>non archivé</span></div>
+            <div class="chart" data-tension-chart="imb"></div>
+            <div class="legend" aria-hidden="true"><span><i style="background:#3b82f6"></i>excédent</span><span><i style="background:#ea580c"></i>déficit</span></div>
+            <label class="threshold"><span><i aria-hidden="true"></i>Seuil de déficit : <output data-threshold-value></output></span><input data-threshold type="range" min="0" max="2000" step="50" /></label>
+            <div class="chart" data-tension-chart="conso"></div>
+            <div class="legend" aria-hidden="true"><span><i style="background:#d6d3d1"></i>conso hors tension</span><span><i style="background:#f59e0b"></i>conso en déficit</span><span><i style="background:#b91c1c"></i>conso en Ecowatt orange / rouge</span></div>
           </div>
-          <div class="chart" data-tension-chart></div>
           <div class="market-head">
             <h3>Demi-heures en tension : les 8 premières</h3>
             <div class="inline-controls">
@@ -449,16 +451,18 @@
           <div class="market-head">
             <h3>Chronologie</h3>
             <div class="inline-controls">
-              <label class="inline">Seuil de déficit (MW) <input data-threshold type="number" min="0" step="50" inputmode="numeric" /></label>
               <label class="inline" data-tension-week-wrap hidden>Semaine affichée <select data-tension-week></select></label>
             </div>
           </div>
-          <div class="legend" aria-hidden="true">
-            <span><i style="background:#4ade80"></i>Ecowatt vert</span><span><i style="background:#f59e0b"></i>orange</span><span><i style="background:#b91c1c"></i>rouge</span><span><i style="background:#e7e5e4"></i>non archivé</span>
-            <span><i style="background:#3b82f6"></i>excédent</span><span><i style="background:#ea580c"></i>déficit</span>
-            <span><i style="background:#d6d3d1"></i>conso hors tension</span><span><i style="background:#f59e0b"></i>conso en déficit</span><span><i style="background:#b91c1c"></i>conso en Ecowatt orange / rouge</span>
+          <div class="tension-timeline">
+            <div class="chart" data-tension-chart="eco"></div>
+            <div class="legend" aria-hidden="true"><span><i style="background:#15803d"></i>Ecowatt vert, production décarbonée</span><span><i style="background:#4ade80"></i>vert</span><span><i style="background:#f59e0b"></i>orange</span><span><i style="background:#b91c1c"></i>rouge</span><span><i style="background:#e7e5e4"></i>non archivé</span></div>
+            <div class="chart" data-tension-chart="imb"></div>
+            <div class="legend" aria-hidden="true"><span><i style="background:#3b82f6"></i>excédent</span><span><i style="background:#ea580c"></i>déficit</span></div>
+            <label class="threshold"><span><i aria-hidden="true"></i>Seuil de déficit : <output data-threshold-value></output></span><input data-threshold type="range" min="0" max="2000" step="50" /></label>
+            <div class="chart" data-tension-chart="conso"></div>
+            <div class="legend" aria-hidden="true"><span><i style="background:#d6d3d1"></i>conso hors tension</span><span><i style="background:#f59e0b"></i>conso en déficit</span><span><i style="background:#b91c1c"></i>conso en Ecowatt orange / rouge</span></div>
           </div>
-          <div class="chart" data-tension-chart></div>
           <div class="market-head">
             <h3>Demi-heures en tension : les 8 premières</h3>
             <div class="inline-controls">

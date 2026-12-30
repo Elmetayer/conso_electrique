@@ -12,7 +12,7 @@ import { compareProfile, comparePoints, demoPointsB } from './compare.js';
 import { coverageFlows, explainStrategy, periodCoverage, pointsBetween } from './battery.js';
 import { attachCo2, demoCo2, fetchCo2, summarizeCo2 } from './co2.js';
 import { CLOSE_MIN, comparePeaks, fetchNationalLoad, fmtDuration } from './peak.js';
-import { DEFAULT_THRESHOLD, attachTension, demoTension, fetchEcowatt, fetchImbalance, monthsBetween, summarizeTension, tensionState, topTension } from './tension.js';
+import { DEFAULT_THRESHOLD, attachTension, demoTension, fetchEcowatt, fetchImbalance, monthsBetween, summarizeTension, tensionState, thresholdMax, topTension } from './tension.js';
 import { DEFAULT_RANGES, attachTariff, normalizeTariff, parseRanges, summarizeTariff } from './tariff.js';
 import { attachPrices, capturedBy, capturedUnit, compareOffer, demoLoads, demoPrices, fetchDayAhead, parseEuro, pointsIn, priceRange, summarizeMarket, weekWindows } from './prices.js';
 
@@ -318,16 +318,37 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
   const tensionKpisEl = panelEl.querySelector('[data-tension-kpis]');
   const peakKpisEl = panelEl.querySelector('[data-peak-kpis]');
   const peakDaysEl = panelEl.querySelector('[data-peak-days]');
-  const tensionChartEl = panelEl.querySelector('[data-tension-chart]');
+  const tensionChartEls = [...panelEl.querySelectorAll('[data-tension-chart]')];
   const tensionTableEl = panelEl.querySelector('[data-tension-table]');
   const tensionWeekWrap = panelEl.querySelector('[data-tension-week-wrap]');
   const tensionWeekEl = panelEl.querySelector('[data-tension-week]');
   const thresholdEl = panelEl.querySelector('[data-threshold]');
-  thresholdEl.value = store.get(THRESHOLD_KEY, DEFAULT_THRESHOLD);
-  const threshold = () => { const v = Number(thresholdEl.value); return Number.isFinite(v) && v >= 0 ? v : DEFAULT_THRESHOLD; };
+  const thresholdValueEl = panelEl.querySelector('[data-threshold-value]');
+  const threshold = () => Number(thresholdEl.value);
+  const showThreshold = () => {
+    const text = `${fmt(threshold())} MW`;
+    thresholdValueEl.textContent = text;
+    thresholdEl.setAttribute('aria-valuetext', text);
+  };
+  /** Place le curseur ; la borne haute suit les données, sans jamais couper un seuil déjà choisi. */
+  function setThreshold(value) {
+    const v = Number(value);
+    const mw = Number.isFinite(v) && v >= 0 ? v : DEFAULT_THRESHOLD;
+    thresholdEl.max = Math.max(thresholdMax(state.tension ?? []), Math.ceil(mw / 50) * 50);
+    thresholdEl.value = mw;
+    showThreshold();
+  }
+  setThreshold(store.get(THRESHOLD_KEY, DEFAULT_THRESHOLD));
+  let thresholdFrame = 0;
+  thresholdEl.addEventListener('input', () => { // pendant le glissement : ce panneau seul, une fois par image
+    showThreshold();
+    cancelAnimationFrame(thresholdFrame);
+    thresholdFrame = requestAnimationFrame(() => { if (state.tension) renderTension(chartWidth(), { sliding: true }); });
+  });
   thresholdEl.addEventListener('change', () => {
+    cancelAnimationFrame(thresholdFrame);
     store.set(THRESHOLD_KEY, threshold());
-    for (const p of panels) p.syncThreshold(String(threshold()));
+    for (const p of panels) p.syncThreshold(threshold());
   });
   tensionWeekEl.addEventListener('change', () => renderTension(chartWidth()));
   const tensionSortEl = panelEl.querySelector('[data-tension-sort]');
@@ -366,10 +387,12 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
     if (id !== state.tensionLoadId) return;
     state.tension = attachTension(points, data);
     state.tensionError = errors.join(' ');
+    setThreshold(threshold());
     panel.render();
   }
 
-  function renderTension(width) {
+  /** `sliding` : le curseur de seuil bouge, l'heure du pic (qui n'en dépend pas) n'est pas recalculée. */
+  function renderTension(width, { sliding = false } = {}) {
     if (!state.tension) { tensionEl.hidden = true; return; }
     tensionEl.hidden = false;
     const thr = threshold();
@@ -395,7 +418,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       ['Coût spot de ces heures', s.tensionCostShare == null ? '—' : `${fmt(s.tensionCost, 2)} €`,
         s.tensionCostShare == null ? 'prix de gros indisponibles' : `${fmt(s.tensionCostShare * 100)} % de la valorisation`],
     ]);
-    renderPeaks(comparePeaks(state.tension), width);
+    if (!sliding) renderPeaks(comparePeaks(state.tension), width);
     const windows = weekWindows(pts);
     const long = windows.length > 1;
     tensionWeekWrap.hidden = !long;
@@ -403,7 +426,8 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       tensionWeekEl.replaceChildren(...windows.map((w, i) => new Option(w.label, String(i))));
     }
     const shown = long ? pointsIn(pts, windows[+tensionWeekEl.value || 0]) : pts;
-    tensionChartEl.replaceChildren(tensionChart(shown, { width, threshold: thr, state: (pt) => tensionState(pt, thr) }));
+    const charts = tensionChart(shown, { width, threshold: thr, state: (pt) => tensionState(pt, thr) });
+    for (const el of tensionChartEls) el.replaceChildren(charts[el.dataset.tensionChart]);
     renderTensionTable(topTension(pts, thr, 8, tensionSortEl.value), thr);
   }
 
@@ -936,7 +960,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       if (state.compare) panel.render();
     },
     status(msg, kind = '') { statusEl.textContent = msg; statusEl.dataset.kind = kind; },
-    syncThreshold(value) { if (thresholdEl.value !== value) thresholdEl.value = value; if (state.tension) renderTension(chartWidth()); },
+    syncThreshold(value) { setThreshold(value); if (state.tension) renderTension(chartWidth()); },
     syncTariff(raw) {
       fillTariff(raw);
       renderBatteryTariffNote();
