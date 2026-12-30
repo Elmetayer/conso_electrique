@@ -4,11 +4,11 @@ Visualisez la consommation de votre compteur Linky sous forme de heatmaps (jour 
 
 **Application :** https://elmetayer.github.io/conso_electrique/ · **Documentation :** [docs.html](https://elmetayer.github.io/conso_electrique/docs.html)
 
-- **Ma consommation** : courbe de charge via [conso.boris.sh](https://conso.boris.sh). On renseigne d'abord le PRM et le token ; l'application propose ensuite une période d'après l'historique déjà gardé par le relais et les appels encore possibles.
-- **Import d'un ou plusieurs fichiers** : CSV ou Excel (Enedis, fournisseur…), colonnes et unité reconnues automatiquement, vue « par mois » ou « long », sans limite de durée.
+- **Mon compteur Linky** : courbe de charge via [conso.boris.sh](https://conso.boris.sh). On renseigne d'abord le PRM et le token ; l'application propose ensuite une période d'après l'historique déjà gardé par le relais et les appels encore possibles.
+- **Un ou plusieurs fichiers** : CSV ou Excel (Enedis, fournisseur…), colonnes et unité reconnues automatiquement, vue « par mois » ou « par jour », sans limite de durée.
 - **Comparer deux PRM** : consommation d'un second compteur (API ou fichier) face au premier, en heatmaps côte à côte, en heatmap d'écart ou en profil journalier.
 - **Décomposer la consommation** : retire du total des appareils mesurés (fichier de courbe de charge) et estime la part liée à la température du département (ODRÉ, complété par Open-Meteo pour les dernières semaines) ou à un autre signal.
-- **CO₂** : un bouton sur la carte convertit la consommation en grammes de CO₂, selon l'intensité de la production française à chaque créneau (RTE éco2mix, lu directement sur ODRÉ).
+- **CO₂** : un choix sur la carte convertit la consommation en grammes de CO₂, selon l'intensité de la production française à chaque créneau (RTE éco2mix, lu directement sur ODRÉ).
 - **Heure du pic** : dans « Tension réseau », l'heure de votre pic de consommation comparée à celle du pic national (RTE éco2mix).
 - Pas de temps d'1 heure ou de 30 minutes (le plus fin, une case par mesure Linky), indicateurs (énergie, pic), plafond de puissance souscrite, export PNG / SVG / CSV, données d'exemple (`?demo`).
 
@@ -17,7 +17,7 @@ Visualisez la consommation de votre compteur Linky sous forme de heatmaps (jour 
 ```
 Navigateur ──► GitHub Pages (web/, site statique)
      │
-     └─ onglet API ──► Relais Python sur Railway (server/) ──► conso.boris.sh ──► Enedis
+     └─ compteur Linky ──► Relais Python sur Railway (server/) ──► conso.boris.sh ──► Enedis
 ```
 
 | Dossier | Rôle |
@@ -30,6 +30,8 @@ Navigateur ──► GitHub Pages (web/, site statique)
 **Pourquoi un relais ?** conso.boris.sh n'envoie pas d'en-têtes CORS : un navigateur ne peut pas l'appeler depuis github.io. Le relais fait l'appel côté serveur et ajoute ces en-têtes. Un premier essai avec un Cloudflare Worker a été abandonné : conso.boris.sh bloque les IP partagées de Cloudflare. L'IP sortante de Railway, elle, est acceptée.
 
 L'import de fichier n'utilise pas le relais : il est traité entièrement dans le navigateur.
+
+**Un seul jeu de données à la fois :** le bloc de chargement (compteur ou fichier) se réduit à une ligne une fois les données affichées. La grandeur affichée et les réglages de la carte sont dans le bloc « Carte de chaleur ».
 
 **Passer de l'application à la documentation :** les mesures affichées ne vivent qu'en mémoire. `web/src/pages.js` ouvre donc `docs.html` et `algorithme.html` à la place de l'application, sans recharger la page, puis la réaffiche telle quelle. Actualiser la page efface toujours les mesures.
 

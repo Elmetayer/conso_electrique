@@ -1,4 +1,4 @@
-// Bloc « Décomposer la consommation » d'un onglet : appareils mesurés, courbe explicative, résultats.
+// Bloc « Décomposer la consommation » : appareils mesurés, courbe explicative, résultats.
 // Les calculs sont dans decompose.js, les graphiques dans charts.js.
 import { isoDay } from './data.js';
 import { bindFileImport } from './import-form.js';
@@ -15,11 +15,11 @@ const dmy = (iso) => iso.split('-').reverse().join('/');
 const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
 /**
- * @param {HTMLElement} root bloc <details> issu du modèle de index.html
- * @param {{ store: object, cache: object, getState: () => { points: object[]|null, demo: boolean }, width: () => number, filePrefix: string }} ctx
+ * @param {HTMLElement} root bloc <details> issu du index.html
+ * @param {{ store: object, cache: object, getState: () => { points: object[]|null, demo: boolean, filePrefix: string }, width: () => number }} ctx
  * @returns {{ render: () => void, reset: () => void }} reset = d'autres mesures ont été chargées
  */
-export function mountDecompose(root, { store, cache, getState, width, filePrefix }) {
+export function mountDecompose(root, { store, cache, getState, width }) {
   const $ = (name) => root.querySelector(`[data-d-${name}]`);
   const deviceInput = $('device-file');
   const signalInput = $('signal-file');
@@ -278,7 +278,7 @@ export function mountDecompose(root, { store, cache, getState, width, filePrefix
 
   $('csv').addEventListener('click', () => {
     if (!last?.result) return;
-    exportCsv(decompositionCsv(last.result, named(last.result).map((p) => p.name)), `${filePrefix}-decomposition-${new Date().toISOString().slice(0, 10)}.csv`);
+    exportCsv(decompositionCsv(last.result, named(last.result).map((p) => p.name)), `${getState().filePrefix}-decomposition-${new Date().toISOString().slice(0, 10)}.csv`);
   });
 
   renderDevices();

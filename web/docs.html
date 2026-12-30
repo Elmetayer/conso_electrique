@@ -22,8 +22,8 @@
       <ol>
         <li><a href="#principe">Principe</a></li>
         <li><a href="#token">Obtenir son token</a></li>
-        <li><a href="#api">Onglet « Ma consommation »</a></li>
-        <li><a href="#csv">Onglet « Import d'un fichier »</a></li>
+        <li><a href="#api">Charger depuis son compteur</a></li>
+        <li><a href="#csv">Charger un fichier</a></li>
         <li><a href="#lecture">Lire les heatmaps</a></li>
         <li><a href="#decomposer">Décomposer la consommation</a></li>
         <li><a href="#marche">Prix de gros</a></li>
@@ -69,8 +69,9 @@
       </details>
 
       <details class="block doc-section" id="api">
-      <summary><h2>3. Onglet « Ma consommation »</h2></summary>
-      <p>Le chargement se fait en deux étapes :</p>
+      <summary><h2>3. Charger depuis son compteur Linky</h2></summary>
+      <p>Le bloc en haut de l'application propose deux origines : « Mon compteur Linky » et « Un fichier ». Une fois les données affichées, il se réduit à une ligne qui rappelle leur origine ; <strong>Changer les données</strong> le rouvre. De nouvelles données remplacent les précédentes.</p>
+      <p>Avec « Mon compteur Linky », le chargement se fait en deux étapes :</p>
       <ol>
         <li><strong>Ton compteur</strong> : renseignez le PRM et le token, puis « Continuer ». L'application lit l'historique déjà enregistré sur le relais pour ce couple et les appels encore possibles aujourd'hui. Rien n'est demandé à conso.boris.sh à ce stade : le token n'est vraiment vérifié qu'au premier chargement.</li>
         <li><strong>La période</strong> : l'application propose la plus longue période qu'elle peut afficher en entier, en réunissant cet historique et les nouvelles données que permettent les appels restants (7 jours par appel). Vous pouvez changer le début et la fin ; le nombre d'appels nécessaires est indiqué avant de lancer.</li>
@@ -79,22 +80,19 @@
         <tr><th>Champ</th><th>Rôle</th></tr>
         <tr><td>PRM</td><td>Identifiant à 14 chiffres du compteur.</td></tr>
         <tr><td>Token</td><td>Token personnel fourni par conso.boris.sh.</td></tr>
-        <tr><td>Puissance souscrite</td><td>Plafond de l'échelle de couleur (en W ≈ kVA × 1000). Les valeurs supérieures sont affichées à la couleur maximale et signalées « plafonnée » dans l'infobulle. « Automatique » n'applique aucun plafond et cale l'échelle sur le 99<sup>e</sup> centile des valeurs, pour qu'un pic isolé n'écrase pas les contrastes.</td></tr>
-        <tr><td>Pas de temps</td><td>Durée représentée par une case : <strong>1 heure</strong> (24 colonnes par jour, vue d'ensemble) ou <strong>30 minutes</strong> (48 colonnes). 30 minutes est le pas le plus fin, celui de la courbe de charge Linky : chaque case correspond alors à une mesure, sans regroupement.</td></tr>
-        <tr><td>Agrégation par case</td><td>Façon de regrouper les mesures qui tombent dans une même case. Au pas d'1 heure, une case contient deux mesures de 30 min : <em>Maximum</em> fait ressortir les pics, <em>Moyenne</em> reflète l'énergie consommée. Au pas de 30 minutes, une case ne contient qu'une mesure Linky : le choix est alors grisé, faute de mesures à regrouper (sauf si un fichier importé a un pas plus fin, de 10 ou 15 min).</td></tr>
         <tr><td>Du / Au</td><td>Période à afficher, jours de début et de fin compris. Les données de la veille sont disponibles chaque matin. Si la période demande plus d'appels qu'il n'en reste, les jours les plus récents sont chargés d'abord.</td></tr>
         <tr><td>Effacer l'historique du relais</td><td>Supprime du relais et de ce navigateur toutes les mesures enregistrées pour ce PRM et ce token.</td></tr>
         <tr><td>Mémoriser</td><td>Enregistre le PRM, le token et les 100 derniers jours chargés dans le stockage local de ce navigateur. L'historique du relais, lui, est tenu dans tous les cas.</td></tr>
         <tr><td>Paramètres avancés</td><td>URL du relais (voir <a href="#relais">§ 12</a>). Pré-remplie avec le relais officiel : n'y touchez que si vous utilisez votre propre relais.</td></tr>
       </table>
-      <p>Le résultat affiche trois indicateurs (période, énergie consommée, pic de puissance) et la heatmap. Les boutons <strong>PNG</strong>, <strong>SVG</strong> et <strong>Données CSV</strong> permettent d'exporter le graphique ou les mesures brutes, au même format que l'espace client Enedis : le fichier est donc réimportable dans l'onglet « Import ».</p>
+      <p>Le résultat affiche trois indicateurs (période, énergie consommée, pic de puissance) et la heatmap. Les boutons <strong>PNG</strong>, <strong>SVG</strong> et <strong>Données CSV</strong> permettent d'exporter le graphique ou les mesures brutes, au même format que l'espace client Enedis : le fichier est donc réimportable avec « Un fichier ».</p>
       </details>
 
       <details class="block doc-section" id="csv">
-      <summary><h2>4. Onglet « Import d'un fichier »</h2></summary>
+      <summary><h2>4. Charger un fichier</h2></summary>
       <ol>
         <li>Dans votre <a href="https://mon-compte-particulier.enedis.fr">espace client Enedis</a>, ouvrez « Suivre mes mesures », choisissez la <strong>courbe de charge</strong> et la période voulue, puis téléchargez les données (Excel ou CSV).</li>
-        <li>Importez le fichier dans OptiWatt, tel quel : CSV, texte, Excel (<code>.xlsx</code>) ou archive <code>.zip</code>. OptiWatt repère les colonnes par leur titre et leur contenu, quel que soit leur ordre, puis affiche ce qu'il a compris : nombre de mesures, pas de temps, unité.
+        <li>Dans OptiWatt, choisissez « Un fichier (CSV, Excel) » et importez-le tel quel : CSV, texte, Excel (<code>.xlsx</code>) ou archive <code>.zip</code>. OptiWatt repère les colonnes par leur titre et leur contenu, quel que soit leur ordre, puis affiche ce qu'il a compris : nombre de mesures, pas de temps, unité.
           <ul>
             <li><strong>Date et heure</strong> : dans une seule colonne ou dans deux, au format ISO, <code>JJ/MM/AAAA</code> ou date Excel. Si le fichier donne l'heure de début des mesures, elle est recalée sur l'heure de fin, comme chez Enedis. Les heures UTC (<code>Z</code>) sont converties en heure française.</li>
             <li><strong>Consommation</strong> : en W, kW, Wh ou kWh, convertie en puissance moyenne (W).</li>
@@ -102,15 +100,8 @@
             <li><strong>En cas de doute</strong> (unité absente, plusieurs colonnes possibles), un court formulaire vous demande de choisir. Après l'import, « Corriger la lecture » permet de changer ces choix.</li>
           </ul>
         </li>
-        <li>Choisissez la vue :
-          <ul>
-            <li><strong>Par mois</strong> : un petit graphique par mois (jours en abscisse, heures en ordonnée, 0 h en haut) ;</li>
-            <li><strong>Long</strong> : une ligne par jour, la plus récente en haut.</li>
-          </ul>
-        </li>
-        <li>Choisissez le pas de temps (1 heure ou 30 minutes) et l'agrégation, comme pour l'onglet API (§ 3). Ils s'appliquent aux deux vues.</li>
       </ol>
-      <p>Le bouton « Charger des données d'exemple » génère une année fictive pour tester l'outil sans compte Enedis.</p>
+      <p>Le bouton « Voir un exemple » génère une année fictive pour tester l'outil sans compte Enedis.</p>
       </details>
 
       <details class="block doc-section" id="lecture">
@@ -123,8 +114,17 @@
         <li><strong>Cases au plafond</strong> : risque de dépassement de la puissance souscrite (disjonction).</li>
       </ul>
       <p>Survolez ou touchez une case pour afficher le jour, le créneau (par exemple 13:00 – 13:30) et la valeur exacte. Le pas de 30 minutes permet de distinguer des usages courts, comme un four ou un lave-linge, qu'une moyenne horaire lisse.</p>
-      <h3>Histogrammes en marge (vue « long »)</h3>
-      <p>Dans la vue « long » (une ligne par jour), deux histogrammes alignés case à case encadrent la carte :</p>
+      <h3 id="reglages">Régler la carte</h3>
+      <p>La grandeur affichée se choisit sur la carte de chaleur : <strong>Consommation</strong>, <strong>CO₂</strong> (<a href="#co2">voir plus bas</a>), <strong>Prix de gros</strong> ou <strong>Coût au prix de gros</strong> (<a href="#marche">§ 7</a>). Juste en dessous, quatre réglages :</p>
+      <table>
+        <tr><th>Réglage</th><th>Rôle</th></tr>
+        <tr><td>Vue</td><td><strong>Par jour</strong> : une ligne par jour, la plus récente en haut (la vue « long »). <strong>Par mois</strong> : un petit graphique par mois (jours en abscisse, heures en ordonnée, 0 h en haut). Au départ : par jour pour un compteur, par mois pour un fichier.</td></tr>
+        <tr><td>Pas de temps</td><td>Durée représentée par une case : <strong>1 heure</strong> (24 créneaux par jour, vue d'ensemble) ou <strong>30 minutes</strong> (48 créneaux). 30 minutes est le pas le plus fin, celui de la courbe de charge Linky : chaque case correspond alors à une mesure, sans regroupement.</td></tr>
+        <tr><td>Par case</td><td>Façon de regrouper les mesures qui tombent dans une même case. Au pas d'1 heure, une case contient deux mesures de 30 min : <em>maximum</em> fait ressortir les pics, <em>moyenne</em> reflète l'énergie consommée. Au pas de 30 minutes, le choix est grisé, faute de mesures à regrouper (sauf si un fichier importé a un pas plus fin, de 10 ou 15 min). Au départ : maximum pour un compteur, moyenne pour un fichier.</td></tr>
+        <tr><td>Plafond</td><td>Puissance souscrite, qui borne l'échelle de couleur (en W ≈ kVA × 1000). Les valeurs supérieures sont affichées à la couleur maximale et signalées « plafonnée » dans l'infobulle. « Automatique » n'applique aucun plafond et cale l'échelle sur le 99<sup>e</sup> centile des valeurs, pour qu'un pic isolé n'écrase pas les contrastes. Au départ : 6 kVA, ou votre dernier choix, pour un compteur ; automatique pour un fichier.</td></tr>
+      </table>
+      <h3>Histogrammes en marge (vue « par jour »)</h3>
+      <p>Dans la vue « par jour », deux histogrammes alignés case à case encadrent la carte :</p>
       <table>
         <tr><th>Grandeur affichée</th><th>En haut : par créneau</th><th>À droite : par jour</th></tr>
         <tr><td>Puissance</td><td>Puissance moyenne du créneau sur les jours affichés (kW)</td><td>Énergie consommée dans la journée (kWh)</td></tr>
@@ -134,7 +134,7 @@
       </table>
       <p>Ils suivent le pas de temps choisi (1 heure ou 30 minutes, le plus fin : Linky ne mesure pas au quart d'heure). Pour la puissance, ils sont calculés sur la moyenne des mesures, même si la carte affiche le maximum. Les valeurs négatives (prix négatifs) sont en bleu. Les exports PNG et SVG reprennent la carte, sa légende et les deux histogrammes. La vue « par mois » n'en a pas.</p>
       <h3 id="co2">Passer de la consommation au CO₂</h3>
-      <p>Le bouton <strong>Consommation (W, kWh) / CO₂ (g)</strong>, au-dessus de la carte, convertit chaque case en grammes de CO₂ : énergie du créneau × intensité CO₂ de l'électricité à ce moment-là. L'infobulle donne l'énergie, l'intensité (g/kWh) et les émissions. Le total de la période et l'intensité moyenne, pondérée par votre consommation, s'affichent au-dessus de la carte. Le même choix figure dans le menu « Grandeur affichée ».</p>
+      <p>Le choix <strong>CO₂ (g)</strong>, au-dessus de la carte, convertit chaque case en grammes de CO₂ : énergie du créneau × intensité CO₂ de l'électricité à ce moment-là. L'infobulle donne l'énergie, l'intensité (g/kWh) et les émissions. Le total de la période et l'intensité moyenne, pondérée par votre consommation, s'affichent au-dessus de la carte.</p>
       <ul>
         <li><strong>Source</strong> : <a href="https://www.rte-france.com/eco2mix" rel="noopener">éco2mix de RTE</a>, lu directement par votre navigateur sur <a href="https://odre.opendatasoft.com" rel="noopener">ODRÉ</a> (données consolidées au pas de 30 minutes depuis 2012, puis temps réel au pas de 15 minutes pour les dernières semaines). Seules les dates de la période sont transmises, jamais votre consommation. Les données ne sont demandées qu'au premier passage en CO₂.</li>
         <li><strong>Ce que compte RTE</strong> : les émissions directes des centrales situées en France (gaz, charbon, fioul, déchets), rapportées à toute la production. L'électricité importée, la construction des installations et l'extraction ou le transport des combustibles <strong>ne sont pas comptés</strong> : une intensité en cycle de vie serait plus élevée.</li>
@@ -144,14 +144,14 @@
       <h3 id="comparer">Comparer deux PRM</h3>
       <p>Le bloc « Comparer deux PRM », sous la carte de chaleur, compare la <strong>consommation</strong> du compteur affiché (A) à celle d'un second compteur (B) : un autre logement, une résidence secondaire… Les prix et la tension réseau ne sont pas comparés.</p>
       <ul>
-        <li><strong>Charger B</strong> : par l'API (PRM et token ; laissé vide, le token est celui de l'onglet « Ma consommation », utile si un même compte conso.boris.sh couvre les deux compteurs) ou par un fichier (CSV ou Excel), que A vienne de l'API ou d'un fichier : les quatre combinaisons fonctionnent. Par l'API, B est demandé sur la fin de la période de A, sur 30 jours au plus et selon les appels restants aujourd'hui pour ce PRM (21 jours le premier jour). Si A est plus long, seuls ces jours sont comparés ; pour comparer toute la période, importez le fichier Enedis de B.</li>
-        <li><strong>Même réglages que la carte</strong> : pas de temps, agrégation (moyenne ou maximum), plafond et type de graphique (long ou par mois). Seuls les créneaux présents dans les deux séries sont comparés ; les jours présents d'un seul côté sont signalés.</li>
+        <li><strong>Charger B</strong> : par l'API (PRM et token ; laissé vide, le token est celui saisi pour A, utile si un même compte conso.boris.sh couvre les deux compteurs) ou par un fichier (CSV ou Excel), que A vienne de l'API ou d'un fichier : les quatre combinaisons fonctionnent. Par l'API, B est demandé sur la fin de la période de A, sur 30 jours au plus et selon les appels restants aujourd'hui pour ce PRM (21 jours le premier jour). Si A est plus long, seuls ces jours sont comparés ; pour comparer toute la période, importez le fichier Enedis de B.</li>
+        <li><strong>Même réglages que la carte</strong> : pas de temps, agrégation (moyenne ou maximum), plafond et vue (par jour ou par mois). Seuls les créneaux présents dans les deux séries sont comparés ; les jours présents d'un seul côté sont signalés.</li>
         <li><strong>Chiffres clés</strong> : énergie de A et de B, écart B − A (en kWh et en %), et part de l'énergie consommée la nuit (créneaux de 22 h à 6 h). Les énergies sont toujours calculées sur la moyenne des mesures, même si la carte affiche le maximum.</li>
       </ul>
       <table>
         <tr><th>Vue</th><th>Ce qu'elle montre</th></tr>
         <tr><td>Côte à côte</td><td>Les deux heatmaps avec <strong>la même échelle de couleur</strong> (plafond choisi, sinon 99<sup>e</sup> centile des deux séries) : une même teinte correspond à une même puissance.</td></tr>
-        <tr><td>Écart B − A</td><td>Une seule heatmap, créneau par créneau : rouge si B consomme plus que A, bleu s'il consomme moins. En vue « long », histogrammes en marge : écart moyen par créneau (kW) et écart d'énergie de chaque jour (kWh). L'infobulle donne A, B et l'écart.</td></tr>
+        <tr><td>Écart B − A</td><td>Une seule heatmap, créneau par créneau : rouge si B consomme plus que A, bleu s'il consomme moins. En vue « par jour », histogrammes en marge : écart moyen par créneau (kW) et écart d'énergie de chaque jour (kWh). L'infobulle donne A, B et l'écart.</td></tr>
         <tr><td>Profil comparé</td><td>La journée moyenne des deux compteurs, en puissance moyenne (kW) ou en « forme seulement » : chaque créneau en % de l'énergie totale du compteur, pour comparer des logements de tailles différentes.</td></tr>
       </table>
       <p><strong>En CO₂.</strong> Le bouton <strong>Consommation (W, kWh) / CO₂ (g)</strong> est repris au-dessus de la comparaison ; les deux boutons sont liés. Les trois vues et les chiffres clés passent alors en grammes ou kilogrammes de CO₂ (voir <a href="#co2">ci-dessus</a>), et l'intensité moyenne de chaque compteur (g/kWh) indique lequel consomme aux heures les moins carbonées. L'agrégation et le plafond ne s'appliquent pas en CO₂.</p>
@@ -248,12 +248,12 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
 
       <details class="block doc-section" id="marche">
       <summary><h2>7. Valoriser sa consommation au prix de gros</h2></summary>
-      <p>Le menu <strong>Grandeur affichée</strong> (dans les deux onglets) colore la heatmap selon :</p>
+      <p>Les boutons au-dessus de la carte de chaleur la colorent selon :</p>
       <ul>
-        <li><strong>Puissance (W)</strong> : l'affichage habituel ;</li>
-        <li><strong>Prix de gros day-ahead (€/MWh)</strong> : le prix de l'électricité fixé la veille sur le marché européen pour la France ;</li>
+        <li><strong>Consommation (W, kWh)</strong> : l'affichage habituel ;</li>
+        <li><strong>Prix de gros (€/MWh)</strong> : le prix de l'électricité fixé la veille sur le marché européen pour la France ;</li>
         <li><strong>Coût au prix de gros (€)</strong> : énergie consommée × prix, c'est-à-dire ce qu'aurait coûté chaque créneau si vous achetiez votre énergie directement sur le marché ;</li>
-        <li><strong>Émissions de CO₂ (g)</strong> : voir <a href="#co2">§ 5</a>.</li>
+        <li><strong>CO₂ (g)</strong> : voir <a href="#co2">§ 5</a>.</li>
       </ul>
       <p>Pour le prix et le coût, l'échelle est centrée sur 0 : rouge pour les valeurs positives, <strong>bleu pour les prix négatifs</strong> (fréquents les week-ends ensoleillés). Sous la heatmap, deux graphiques s'ajoutent : le profil journalier moyen (puissance au-dessus, prix en dessous, sur le même axe horaire) et le coût par jour.</p>
       <table>
@@ -274,10 +274,10 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
             <li><em>Base</em> : un seul prix du kWh ;</li>
             <li><em>Heures creuses / heures pleines</em> : le prix des heures pleines, celui des heures creuses et les plages d'heures creuses (par exemple <code>22:00-06:00</code>, ou <code>01:30-07:30 ; 12:30-14:30</code> pour deux plages). Les mêmes plages valent pour tous les jours. Une demi-heure à cheval sur deux plages est valorisée au prorata des minutes.</li>
           </ul>
-          Ta consommation est alors valorisée à ton tarif, en plus du prix spot : tuile « Valorisation à ton tarif » (coût, prix moyen payé, part en heures creuses) et tableau comparatif (coût au prix de gros, coût à ton tarif détaillé par plage, écart, part du prix de gros). En heures creuses / heures pleines, le tableau donne aussi <strong>ton prix capté spot dans chaque plage</strong> : il dit si tes heures creuses tombent vraiment sur les heures où le marché est bon marché. L'écart correspond à l'acheminement (TURPE), aux taxes, aux coûts et à la marge du fournisseur : ce n'est pas une économie possible ; l'abonnement n'est pas compté. Le tarif est gardé sur l'appareil (stockage local) et vaut pour les deux onglets ; il sert aussi au simulateur de batterie.</li>
+          Ta consommation est alors valorisée à ton tarif, en plus du prix spot : tuile « Valorisation à ton tarif » (coût, prix moyen payé, part en heures creuses) et tableau comparatif (coût au prix de gros, coût à ton tarif détaillé par plage, écart, part du prix de gros). En heures creuses / heures pleines, le tableau donne aussi <strong>ton prix capté spot dans chaque plage</strong> : il dit si tes heures creuses tombent vraiment sur les heures où le marché est bon marché. L'écart correspond à l'acheminement (TURPE), aux taxes, aux coûts et à la marge du fournisseur : ce n'est pas une économie possible ; l'abonnement n'est pas compté. Le tarif est gardé sur l'appareil (stockage local) ; il sert aussi au simulateur de batterie.</li>
       </ul>
       <h3>Blocs repliables</h3>
-      <p>Sous les indicateurs, la carte de chaleur (avec ses exports), les blocs « Comparer deux PRM », « Décomposer la consommation », « Prix de gros », « Tension réseau » et « Simuler une batterie » sont repliés au départ : cliquez sur leur titre pour les ouvrir. Le bouton <strong>Tout déplier</strong> (ou <strong>Tout replier</strong>) agit sur tous les blocs à la fois. L'état de chaque bloc est gardé sur l'appareil et vaut pour les deux onglets.</p>
+      <p>Sous les indicateurs, la carte de chaleur (avec ses exports), les blocs « Comparer deux PRM », « Décomposer la consommation », « Prix de gros », « Tension réseau » et « Simuler une batterie » sont repliés au départ : cliquez sur leur titre pour les ouvrir. Le bouton <strong>Tout déplier</strong> (ou <strong>Tout replier</strong>) agit sur tous les blocs à la fois. L'état de chaque bloc est gardé sur l'appareil.</p>
       <h3>Source et calcul</h3>
       <ul>
         <li>Les prix viennent de la <a href="https://transparency.entsoe.eu" rel="noopener">plateforme de transparence ENTSO-E</a> (zone France), via le relais (voir <a href="#relais">§ 12</a>). Ils sont au pas de 15 minutes depuis octobre 2025, horaires avant. La consommation nationale vient de la même plateforme (« Actual Total Load », consommation réalisée).</li>
@@ -328,7 +328,7 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
       <h3>Paramètres</h3>
       <table>
         <tr><th>Paramètre</th><th>Rôle</th></tr>
-        <tr><td>Période simulée</td><td>Dates de début et de fin, dans les données chargées. L'indicateur de couverture montre les mois couverts. Une « année » simulée, ce sont 12 mois réels de consommation et de prix : chargez-les via l'onglet Import (fichier Enedis). Avec une période plus courte, l'économie annuelle et la durée de vie sont extrapolées en supposant que toute l'année lui ressemble.</td></tr>
+        <tr><td>Période simulée</td><td>Dates de début et de fin, dans les données chargées. L'indicateur de couverture montre les mois couverts. Une « année » simulée, ce sont 12 mois réels de consommation et de prix : chargez-les avec un fichier Enedis. Avec une période plus courte, l'économie annuelle et la durée de vie sont extrapolées en supposant que toute l'année lui ressemble.</td></tr>
         <tr><td>Capacité utile, puissance max</td><td>Énergie stockable (kWh) et puissance de charge et de décharge (kW).</td></tr>
         <tr><td>Rendement</td><td>Part de l'énergie chargée qui est restituée (92 % par défaut).</td></tr>
         <tr><td>Garantie du constructeur</td><td>Durée, cycles garantis, capacité et rendement garantis en fin de garantie (en % des valeurs initiales). Capacité et rendement baissent linéairement jusqu'à ces valeurs.</td></tr>
