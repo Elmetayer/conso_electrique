@@ -99,6 +99,12 @@ function meanOver(map, start, end, sub) {
   return n ? sum / n : null;
 }
 
+/** Borne haute du curseur de seuil : le plus fort déficit des mesures, arrondi à 500 MW, 2 000 MW au moins. */
+export function thresholdMax(points) {
+  const worst = points.reduce((m, pt) => (pt.imb == null ? m : Math.max(m, -pt.imb)), 0);
+  return Math.max(2000, Math.ceil(worst / 500) * 500);
+}
+
 /** 'eco' (Ecowatt orange ou rouge), 'deficit' (déficit au-delà du seuil) ou 'ok'. */
 export function tensionState(pt, threshold = DEFAULT_THRESHOLD) {
   if (pt.eco != null && pt.eco >= 2) return 'eco';

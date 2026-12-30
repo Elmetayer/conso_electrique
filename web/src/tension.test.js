@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseTimestamp } from './data.js';
-import { attachTension, demoTension, monthsBetween, parseEcowatt, parseImbalance, summarizeTension, tensionState, topTension } from './tension.js';
+import { attachTension, demoTension, monthsBetween, parseEcowatt, parseImbalance, summarizeTension, tensionState, thresholdMax, topTension } from './tension.js';
 
 const T = (s) => parseTimestamp(s);
 const ms = (s) => T(s).getTime();
@@ -66,6 +66,14 @@ describe('croisement avec la courbe de charge', () => {
     expect(topTension(rows, 600, 8, 'deficit').map((p) => p.v)).toEqual([1, 3, 2]); // déficit le plus fort d'abord, sans valeur en dernier
     expect(topTension(rows, 600, 8, 'spot').map((p) => p.v)).toEqual([3, 1, 2]);
     expect(topTension(rows, 600, 2, 'conso').map((p) => p.v)).toEqual([3, 2]);
+  });
+});
+
+describe('curseur de seuil', () => {
+  it('va au moins à 2 000 MW et couvre le plus fort déficit', () => {
+    expect(thresholdMax([])).toBe(2000);
+    expect(thresholdMax([{ imb: null }, { imb: 4000 }, { imb: -800 }])).toBe(2000);
+    expect(thresholdMax([{ imb: -2620 }, { imb: -100 }])).toBe(3000);
   });
 });
 
