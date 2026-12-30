@@ -141,7 +141,7 @@ export function demoPrices(points) {
 
 /** Récupère les prix (et la conso France) auprès du relais OptiWatt : { prices, loads }. */
 export async function fetchDayAhead({ baseUrl, debut, fin }) {
-  if (!baseUrl) throw new Error("Prix de marché indisponibles : aucune URL de relais n'est configurée (paramètres avancés de l'onglet API).");
+  if (!baseUrl) throw new Error("Prix de marché indisponibles : aucune URL de relais n'est configurée (paramètres avancés du compteur Linky).");
   const url = `${baseUrl.replace(/\/+$/, '')}/api/prix_day_ahead?${new URLSearchParams({ debut, fin })}`;
   let res;
   try { res = await fetch(url, { headers: { Accept: 'application/json' } }); }

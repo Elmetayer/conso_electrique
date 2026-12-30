@@ -28,9 +28,8 @@ const THRESHOLD_KEY = 'optiwatt.seuil'; // seuil de déficit (MW) de la section 
 const COMPARE_VIEW_KEY = 'optiwatt.vue-comparaison'; // vue de la comparaison de deux PRM (side, delta, profile)
 /** Largeur d'un graphique de .battery-grid : une demi-largeur, ou toute la largeur quand la grille passe sur une colonne. */
 const pairWidth = (width) => (window.matchMedia('(max-width: 760px)').matches ? width : width / 2);
-const panels = [];
 const ENV_PROXY = import.meta.env.VITE_PROXY_URL ?? '';
-/** URL du relais (paramètres avancés de l'onglet API, sinon celle de la configuration du site). */
+/** URL du relais (paramètres avancés du compteur Linky, sinon celle de la configuration du site). */
 const relayUrl = () => document.getElementById('api-form')?.proxy.value.trim() || ENV_PROXY;
 
 // ---------- Stockage local (protégé : peut être indisponible) ----------
@@ -100,28 +99,10 @@ async function fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus = ()
   return { points, origin, partial: Boolean(stopped) };
 }
 
-// ---------- Onglets ----------
-const tabs = [...document.querySelectorAll('[role=tab]')];
-function selectTab(id) {
-  for (const t of tabs) {
-    const on = t.id === id;
-    t.setAttribute('aria-selected', on);
-    document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
-  }
-  history.replaceState(null, '', id === 'tab-csv' ? '#import' : '#api');
-  rerenderAll();
-}
-tabs.forEach((t) => t.addEventListener('click', () => selectTab(t.id)));
-
 // ---------- Utilitaires d'affichage ----------
-for (const sel of document.querySelectorAll('[data-cap]')) {
-  sel.add(new Option('Automatique (sans plafond)', '0'));
-  for (const k of CAP_OPTIONS) sel.add(new Option(`${k} kVA (${(k * 1000).toLocaleString('fr-FR')} W)`, String(k * 1000)));
-}
-
 const fmt = (n, d = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
 
-// ---------- Tarif de l'utilisateur (commun aux deux onglets) ----------
+// ---------- Tarif de l'utilisateur ----------
 const TARIFF_FIELDS = ['kind', 'base', 'hp', 'hc', 'ranges'];
 function tariffRaw() {
   const saved = store.get(TARIFF_KEY, null);
@@ -200,27 +181,44 @@ function renderTiles(el, tiles) {
   }));
 }
 
-/** Un « panneau » = formulaire + zone de résultat d'un onglet. */
-function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) {
-  const state = { points: null, label: 'A', compare: null, chart: null, priced: null, priceError: '', demo: false, loadId: 0, tension: null, tensionError: '', tensionLoadId: 0, battery: null, co2: null, co2Intensity: null, co2Error: '', co2Loading: null };
-  // Bloc « Décomposer la consommation », à insérer avant le recensement des blocs repliables ci-dessous
-  panelEl.querySelector('[data-compare]').after(document.getElementById('decompose-template').content.cloneNode(true));
+/** Zone de résultat : indicateurs, carte de chaleur et ses réglages, blocs repliables. */
+function makePanel(panelEl) {
+  const state = { points: null, metric: 'power', filePrefix: 'optiwatt', label: 'A', compare: null, chart: null, priced: null, priceError: '', demo: false, loadId: 0, tension: null, tensionError: '', tensionLoadId: 0, battery: null, co2: null, co2Intensity: null, co2Error: '', co2Loading: null };
   const chartEl = panelEl.querySelector('[data-chart]');
   const kpisEl = panelEl.querySelector('[data-kpis]');
   const exportsEl = panelEl.querySelector('[data-exports]');
 
-  // ---------- Bascule consommation / CO2 (sur la carte et sur la comparaison) : raccourci vers « Grandeur affichée » ----------
-  const unitBar = panelEl.querySelector('[data-unit-bar]');
-  const unitRadios = [...unitBar.querySelectorAll('input[type=radio]')];
+  // ---------- Réglages de la carte : vue, pas de temps, agrégation, plafond ----------
+  const settings = panelEl.querySelector('[data-settings]').elements;
+  settings.cap.add(new Option('automatique', '0'));
+  for (const k of CAP_OPTIONS) settings.cap.add(new Option(`${k} kVA`, String(k * 1000)));
+  const chosen = new Set(); // réglages choisis à la main : un nouveau chargement n'y touche plus
+  for (const name of ['view', 'step', 'agg', 'cap']) {
+    settings[name].addEventListener('change', () => {
+      chosen.add(name);
+      if (name === 'cap') store.set(STORE_KEY, { ...store.get(STORE_KEY, {}), cap: +settings.cap.value });
+      panel.render();
+    });
+  }
+  /** Réglages de départ : une courbe courte et détaillée par l'API, souvent une année entière par fichier. */
+  function applyDefaults(kind) {
+    const defaults = kind === 'api' ? { view: 'long', agg: 'max', cap: store.get(STORE_KEY, {}).cap ?? 6000 }
+      : { view: 'month', agg: 'mean', cap: 0 };
+    for (const [name, value] of Object.entries(defaults)) if (!chosen.has(name)) settings[name].value = String(value);
+  }
+  const getOptions = () => ({ view: settings.view.value, cap: +settings.cap.value, agg: settings.agg.value, step: +settings.step.value, metric: state.metric });
+
+  // ---------- Grandeur affichée : quatre choix sur la carte, consommation ou CO2 sur la comparaison ----------
+  const unitRadios = [...panelEl.querySelectorAll('input[name=metric]')];
   const cUnitRadios = [...panelEl.querySelectorAll('[data-compare-unit] input[type=radio]')];
   const co2NoteEl = panelEl.querySelector('[data-co2-note]');
   for (const r of [...unitRadios, ...cUnitRadios]) {
     r.addEventListener('change', () => {
-      metricEl.value = r.value;
-      metricEl.dispatchEvent(new Event('change'));
+      state.metric = r.value;
+      state.co2Error = ''; // un nouveau choix retente un chargement échoué
+      panel.render();
     });
   }
-  metricEl.addEventListener('change', () => { state.co2Error = ''; panel.render(); }); // un nouveau choix retente un chargement échoué
 
   /** Intensité CO2 de la période, chargée au premier affichage en CO2 seulement. */
   async function loadCo2() {
@@ -280,7 +278,6 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
     const open = !visibleBlocks().some((b) => b.open);
     for (const b of visibleBlocks()) b.open = open;
   });
-  const statusEl = panelEl.querySelector('[data-status]');
   const marketEl = panelEl.querySelector('[data-market]');
   const marketNoteEl = panelEl.querySelector('[data-market-note]');
   const profileEl = panelEl.querySelector('[data-profile]');
@@ -309,7 +306,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
     const raw = Object.fromEntries(TARIFF_FIELDS.map((k) => [k, tField(k).value.trim()]));
     if (e.target.name === 'kind' && raw.kind === 'hchp' && !raw.ranges) raw.ranges = DEFAULT_RANGES;
     store.set(TARIFF_KEY, raw);
-    for (const p of panels) p.syncTariff(raw);
+    panel.syncTariff(raw);
   });
 
   // ---------- Tension réseau (Ecowatt archivé + déséquilibre et prix des écarts via ENTSO-E + conso nationale éco2mix) ----------
@@ -327,7 +324,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
   const threshold = () => { const v = Number(thresholdEl.value); return Number.isFinite(v) && v >= 0 ? v : DEFAULT_THRESHOLD; };
   thresholdEl.addEventListener('change', () => {
     store.set(THRESHOLD_KEY, threshold());
-    for (const p of panels) p.syncThreshold(String(threshold()));
+    panel.syncThreshold(String(threshold()));
   });
   tensionWeekEl.addEventListener('change', () => renderTension(chartWidth()));
   const tensionSortEl = panelEl.querySelector('[data-tension-sort]');
@@ -529,7 +526,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
     noteEl.className = c.fullYear ? 'note-box ok' : 'note-box';
     noteEl.innerHTML = c.fullYear
       ? '<strong>Une année complète</strong> : l\'économie annuelle repose sur 12 mois réels de consommation et de prix.'
-      : '<strong>Ce que veut dire « sur une année ».</strong> Une année simulée, c\'est la consommation et les prix réels de 12 mois consécutifs. Ici, la période est plus courte : l\'économie annuelle et la durée de vie sont <strong>extrapolées</strong> en supposant que toute l\'année ressemble à cette période, ce qui peut être très différent selon les saisons. Pour une vraie année, chargez 12 mois de consommation via l\'onglet <strong>Import</strong> (fichier Enedis) : les prix de la même période se chargent automatiquement. L\'onglet API est limité à 30 jours.';
+      : '<strong>Ce que veut dire « sur une année ».</strong> Une année simulée, c\'est la consommation et les prix réels de 12 mois consécutifs. Ici, la période est plus courte : l\'économie annuelle et la durée de vie sont <strong>extrapolées</strong> en supposant que toute l\'année ressemble à cette période, ce qui peut être très différent selon les saisons. Pour une vraie année, chargez 12 mois de consommation, par exemple avec un fichier Enedis (<strong>Changer les données</strong>, en haut de la page) : les prix de la même période se chargent automatiquement.';
   }
 
   function resetBattery() {
@@ -770,7 +767,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
   for (const r of cViews) {
     r.addEventListener('change', () => {
       store.set(COMPARE_VIEW_KEY, r.value);
-      for (const p of panels) p.syncCompareView(r.value);
+      panel.syncCompareView(r.value);
     });
   }
   cModeEl.addEventListener('change', () => panel.render());
@@ -926,7 +923,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
   }
 
   const decomposition = mountDecompose(panelEl.querySelector('[data-decompose]'), {
-    store, cache, filePrefix, getState: () => state, width: () => chartWidth(),
+    store, cache, getState: () => state, width: () => chartWidth(),
   });
 
   const panel = {
@@ -935,7 +932,6 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       for (const r of cViews) r.checked = r.value === value;
       if (state.compare) panel.render();
     },
-    status(msg, kind = '') { statusEl.textContent = msg; statusEl.dataset.kind = kind; },
     syncThreshold(value) { if (thresholdEl.value !== value) thresholdEl.value = value; if (state.tension) renderTension(chartWidth()); },
     syncTariff(raw) {
       fillTariff(raw);
@@ -946,8 +942,12 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       renderOffer(m, t);
       renderKpis(kpisEl, summarize(state.points), m, t);
     },
-    setPoints(points, { demo = false, label = 'A' } = {}) {
-      Object.assign(state, { points, demo, label, priced: null, priceError: '', tension: null, tensionError: '', co2: null, co2Intensity: null, co2Error: '', co2Loading: null });
+    /** `kind` = origine des mesures : 'api' ou 'file'. */
+    setPoints(points, { kind, demo = false, label = 'A' }) {
+      applyDefaults(kind);
+      if (!state.compare) { cForm.source.value = kind === 'api' ? 'api' : 'csv'; syncSource(); }
+      panelEl.hidden = false;
+      Object.assign(state, { points, filePrefix: kind === 'api' ? 'optiwatt-courbe' : 'optiwatt-enedis', demo, label, priced: null, priceError: '', tension: null, tensionError: '', co2: null, co2Intensity: null, co2Error: '', co2Loading: null });
       weekEl.replaceChildren();
       tensionWeekEl.replaceChildren();
       resetBattery();
@@ -957,16 +957,15 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       loadTension();
     },
     render() {
-      if (panelEl.hidden) return;
-      if (!state.points) { chartEl.replaceChildren(placeholder('Aucune donnée à afficher pour le moment.')); return; }
+      if (!state.points) return;
       const { view, cap, agg, step, metric } = getOptions();
       const power = metric === 'power';
       // Agrégation sans effet si chaque case ne contient qu'une mesure (ex. pas de 30 min sur une courbe Linky),
       // ou pour le prix (toujours moyenné), le coût et le CO2 (toujours sommés)
       const single = step <= stepMinutes(state.points);
-      aggEl.disabled = single || !power;
-      aggEl.title = !power ? 'Prix moyenné, coût et CO₂ sommés sur chaque case' : single ? 'Une seule mesure par case à ce pas de temps : rien à agréger' : '';
-      capEl.disabled = !power;
+      settings.agg.disabled = single || !power;
+      settings.agg.title = !power ? 'Prix moyenné, coût et CO₂ sommés sur chaque case' : single ? 'Une seule mesure par case à ce pas de temps : rien à agréger' : '';
+      settings.cap.disabled = !power;
       blocksBar.hidden = false; // avant de mesurer la largeur
       const width = chartWidth();
       const market = renderMarket(step, width);
@@ -979,8 +978,7 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
       if (state.priced && !bForm.dataset.coverageFor) { bForm.dataset.coverageFor = '1'; renderCoverage(); }
       renderKpis(kpisEl, summarize(state.points), market, market && tariffSummary());
       syncToggleAll();
-      unitBar.hidden = false;
-      for (const r of unitRadios) r.checked = r.value === metric; // aucun des deux pour le prix et le coût
+      for (const r of unitRadios) r.checked = r.value === metric;
       const source = power ? state.points : co2 ? state.co2 : state.priced;
       renderCo2Note(co2 && Boolean(source));
       if (!source) {
@@ -1002,38 +1000,73 @@ function makePanel(panelEl, { getOptions, filePrefix, aggEl, capEl, metricEl }) 
   exportsEl.addEventListener('click', (e) => {
     const kind = e.target.dataset.export;
     if (!kind || !state.chart) return;
-    const name = `${filePrefix}-${new Date().toISOString().slice(0, 10)}`;
+    const name = `${state.filePrefix}-${new Date().toISOString().slice(0, 10)}`;
     if (kind === 'png') exportPng(state.chart, `${name}.png`);
     if (kind === 'svg') exportSvg(state.chart, `${name}.svg`);
     if (kind === 'csv') exportCsv(toCsv(state.points), `${name}.csv`);
   });
-  panels.push(panel);
   return panel;
 }
 
-// ---------- Onglet API ----------
-const apiForm = document.getElementById('api-form');
-const apiPanel = makePanel(document.getElementById('panel-api'), {
-  filePrefix: 'optiwatt-courbe',
-  aggEl: apiForm.agg,
-  capEl: apiForm.cap,
-  metricEl: apiForm.metric,
-  getOptions: () => ({ view: 'long', cap: +apiForm.cap.value, agg: apiForm.agg.value, step: +apiForm.step.value, metric: apiForm.metric.value }),
-});
+const panel = makePanel(document.getElementById('result'));
 
+// ---------- Chargement des données : compteur Linky ou fichier, réduit à une ligne une fois les données affichées ----------
+const sourceEl = document.getElementById('source');
+const sourceBody = document.getElementById('source-body');
+const sourceText = sourceEl.querySelector('[data-source-text]');
+const sourceToggle = sourceEl.querySelector('[data-source-toggle]');
+const sourceKinds = [...sourceEl.querySelectorAll('input[name=source-kind]')];
+const apiForm = document.getElementById('api-form');
+const csvForm = document.getElementById('csv-form');
+
+function openSource(open) {
+  const hadFocus = sourceBody.contains(document.activeElement);
+  sourceBody.hidden = !open;
+  sourceToggle.setAttribute('aria-expanded', String(open));
+  sourceToggle.textContent = open ? 'Fermer' : 'Changer les données';
+  if (!open && hadFocus) sourceToggle.focus();
+}
+sourceToggle.addEventListener('click', () => openSource(sourceBody.hidden));
+
+function selectSource(kind) {
+  for (const r of sourceKinds) r.checked = r.value === kind;
+  apiForm.hidden = kind !== 'api';
+  csvForm.hidden = kind !== 'file';
+  history.replaceState(null, '', kind === 'file' ? '#import' : '#api');
+}
+for (const r of sourceKinds) r.addEventListener('change', () => selectSource(r.value));
+
+const statusOf = (form) => (msg, kind = '') => {
+  const el = form.querySelector('[data-status]');
+  el.textContent = msg;
+  el.dataset.kind = kind;
+};
+const apiStatus = statusOf(apiForm);
+const csvStatus = statusOf(csvForm);
+
+/** Affiche de nouvelles mesures et replie le chargement ; seul un avertissement garde sa couleur dans la ligne restante. */
+function showData(points, options) {
+  panel.setPoints(points, options);
+  sourceEl.querySelector('[data-source-summary]').hidden = false;
+  openSource(false);
+}
+function summarizeSource(msg, kind = '') {
+  sourceText.textContent = msg;
+  sourceText.dataset.kind = kind === 'error' ? 'error' : '';
+}
+
+// ---------- Compteur Linky (API) ----------
 (function initApiForm() {
   const saved = store.get(STORE_KEY, {});
   apiForm.prm.value = saved.prm ?? '';
   apiForm.token.value = saved.token ?? '';
   apiForm.remember.checked = Boolean(saved.prm);
-  apiForm.cap.value = String(saved.cap ?? 6000);
   // Les anciennes URL de Worker Cloudflare (bloqué par conso.boris.sh) sont ignorées
   const savedProxy = saved.proxy && !/workers\.dev/.test(saved.proxy) ? saved.proxy : '';
   apiForm.proxy.value = savedProxy || ENV_PROXY;
   apiForm.querySelector('[data-toggle-token]').addEventListener('click', () => {
     apiForm.token.type = apiForm.token.type === 'password' ? 'text' : 'password';
   });
-  for (const name of ['cap', 'agg', 'step']) apiForm[name].addEventListener('change', () => apiPanel.render());
 })();
 
 // ---------- Étapes : 1. le couple PRM + token, 2. la période proposée d'après l'historique et les appels restants ----------
@@ -1131,7 +1164,7 @@ function showRange() {
 budgetEl.addEventListener('click', (e) => {
   if (!e.target.closest('[data-go-import]')) return;
   e.preventDefault();
-  selectTab('tab-csv');
+  selectSource('file');
 });
 for (const name of ['prm', 'token', 'proxy']) apiForm[name].addEventListener('input', backToStep1);
 for (const name of ['start', 'end']) apiForm[name].addEventListener('change', showRange);
@@ -1147,9 +1180,9 @@ eraseBtn.addEventListener('click', async () => {
     await eraseHistory({ prm, token, baseUrl: proxy });
     store.set(DAYS_KEY + prm, null);
     cache.set(DAYS_KEY + prm, null);
-    if (await loadMeter()) apiPanel.status('Historique effacé du relais et de ce navigateur.', 'ok');
+    if (await loadMeter()) apiStatus('Historique effacé du relais et de ce navigateur.', 'ok');
   } catch (err) {
-    apiPanel.status(err.message, 'error');
+    apiStatus(err.message, 'error');
   } finally {
     eraseBtn.disabled = false;
   }
@@ -1157,9 +1190,8 @@ eraseBtn.addEventListener('click', async () => {
 
 function saveSettings() {
   const { prm, token, proxy } = credentials();
-  store.set(STORE_KEY, apiForm.remember.checked
-    ? { prm, token, cap: +apiForm.cap.value, proxy }
-    : { cap: +apiForm.cap.value, proxy });
+  const { cap } = store.get(STORE_KEY, {}); // plafond de la carte, enregistré quand il est choisi
+  store.set(STORE_KEY, apiForm.remember.checked ? { prm, token, cap, proxy } : { cap, proxy });
   if (!apiForm.remember.checked) forgetDays();
 }
 
@@ -1168,14 +1200,14 @@ async function openMeter() {
   const { prm, token } = credentials();
   const prms = tokenPrms(token);
   if (prms && !prms.includes(prm)) {
-    apiPanel.status("Ce token ne donne pas accès à ce PRM : vérifie les deux, ou refais le consentement sur conso.boris.sh.", 'error');
+    apiStatus("Ce token ne donne pas accès à ce PRM : vérifie les deux, ou refais le consentement sur conso.boris.sh.", 'error');
     return;
   }
   goBtn.disabled = true;
-  apiPanel.status('Lecture de l’historique et des appels restants…');
+  apiStatus('Lecture de l’historique et des appels restants…');
   if (!await loadMeter()) return; // le couple a changé entre-temps
   goBtn.disabled = false;
-  apiPanel.status('');
+  apiStatus('');
 }
 
 apiForm.addEventListener('submit', async (e) => {
@@ -1188,11 +1220,13 @@ apiForm.addEventListener('submit', async (e) => {
   const dateFin = nextDay(apiForm.end.value);
   goBtn.disabled = true;
   try {
-    const { points, origin, partial } = await fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus: (m) => apiPanel.status(m) });
-    apiPanel.setPoints(points, { label: `PRM ${prm}` });
-    apiPanel.status(`${points.length} mesures (du ${frDay(dateDebut)} au ${frDay(previousDay(dateFin))})${origin}.`, partial ? 'error' : 'ok');
+    const { points, origin, partial } = await fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus: (m) => apiStatus(m) });
+    showData(points, { kind: 'api', label: `PRM ${prm}` });
+    const message = `${points.length} mesures (du ${frDay(dateDebut)} au ${frDay(previousDay(dateFin))})${origin}.`;
+    summarizeSource(`PRM ${prm} : ${message}`, partial ? 'error' : '');
+    apiStatus(message, partial ? 'error' : 'ok');
   } catch (err) {
-    apiPanel.status(err.message, 'error');
+    apiStatus(err.message, 'error');
   } finally {
     goBtn.disabled = false;
     refreshBudget();
@@ -1200,42 +1234,34 @@ apiForm.addEventListener('submit', async (e) => {
 });
 if (apiForm.prm.value && apiForm.token.value) openMeter(); // couple mémorisé : l'étape 2 s'ouvre d'elle-même
 
-// ---------- Onglet CSV ----------
-const csvForm = document.getElementById('csv-form');
-const csvPanel = makePanel(document.getElementById('panel-csv'), {
-  filePrefix: 'optiwatt-enedis',
-  aggEl: csvForm.agg,
-  capEl: csvForm.cap,
-  metricEl: csvForm.metric,
-  getOptions: () => ({ view: csvForm.view.value, cap: +csvForm.cap.value, agg: csvForm.agg.value, step: +csvForm.step.value, metric: csvForm.metric.value }),
-});
-csvForm.cap.value = '0';
-for (const name of ['view', 'cap', 'agg', 'step']) csvForm[name].addEventListener('change', () => csvPanel.render());
-
+// ---------- Fichier et données d'exemple ----------
+let fileShown = false; // la ligne de résumé décrit le fichier dont la lecture vient d'aboutir
 bindFileImport(csvForm.file, {
-  onPoints: (points, name) => csvPanel.setPoints(points, { label: name }),
-  onStatus: (msg, kind) => csvPanel.status(msg, kind),
+  onPoints: (points, name) => { showData(points, { kind: 'file', label: name }); fileShown = true; },
+  onStatus: (msg, kind) => {
+    csvStatus(msg, kind);
+    if (fileShown) summarizeSource(msg, kind);
+    fileShown = false;
+  },
 });
-csvForm.querySelector('[data-demo]').addEventListener('click', () => {
-  csvPanel.setPoints(demoPoints(), { demo: true, label: 'Exemple' });
-  csvPanel.status("Données d'exemple fictives (365 jours).", 'ok');
+// Permet de reprendre le même fichier après avoir affiché d'autres données
+csvForm.file.addEventListener('click', () => { csvForm.file.value = ''; });
+sourceEl.querySelector('[data-demo]').addEventListener('click', () => {
+  showData(demoPoints(), { kind: 'file', demo: true, label: 'Exemple' });
+  summarizeSource("Données d'exemple fictives (365 jours).");
 });
 
 // ---------- Rendu initial et redimensionnement ----------
-function rerenderAll() { apiPanel.render(); csvPanel.render(); }
 let resizeTimer;
 let lastWidth = window.innerWidth;
 window.addEventListener('resize', () => {
   if (window.innerWidth === lastWidth) return;
   lastWidth = window.innerWidth;
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(rerenderAll, 200);
+  resizeTimer = setTimeout(() => panel.render(), 200);
 });
 // Au retour de la documentation, on redessine : des données ont pu arriver, ou la largeur changer, entre-temps
-keepAppAcrossPages({ onReturn: rerenderAll });
+keepAppAcrossPages({ onReturn: () => panel.render() });
 
-selectTab(location.hash === '#import' ? 'tab-csv' : 'tab-api');
-if (new URLSearchParams(location.search).has('demo')) {
-  selectTab('tab-csv');
-  csvForm.querySelector('[data-demo]').click();
-}
+selectSource(location.hash === '#import' ? 'file' : 'api');
+if (new URLSearchParams(location.search).has('demo')) sourceEl.querySelector('[data-demo]').click();
