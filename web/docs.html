@@ -114,8 +114,10 @@
         <li><strong>Cases au plafond</strong> : risque de dépassement de la puissance souscrite (disjonction).</li>
       </ul>
       <p>Survolez ou touchez une case pour afficher le jour, le créneau (par exemple 13:00 – 13:30) et la valeur exacte. Le pas de 30 minutes permet de distinguer des usages courts, comme un four ou un lave-linge, qu'une moyenne horaire lisse.</p>
+      <h3 id="onglets">Passer d'une analyse à l'autre</h3>
+      <p>Une fois les données affichées, cinq onglets donnent accès aux analyses, en bas de l'écran sur téléphone et en haut sur ordinateur : <strong>Conso</strong> (carte de chaleur et comparaison de deux compteurs), <strong>Décomposer</strong>, <strong>Prix</strong>, <strong>Tension</strong> et <strong>Batterie</strong>. Chaque onglet retrouve l'endroit où vous l'aviez laissé, et le dernier ouvert est gardé sur l'appareil.</p>
       <h3 id="reglages">Régler la carte</h3>
-      <p>La grandeur affichée se choisit sur la carte de chaleur : <strong>Consommation</strong>, <strong>CO₂</strong> (<a href="#co2">voir plus bas</a>), <strong>Prix de gros</strong> ou <strong>Coût au prix de gros</strong> (<a href="#marche">§ 7</a>). Juste en dessous, quatre réglages :</p>
+      <p>La grandeur affichée se choisit sur la carte de chaleur : <strong>Consommation</strong>, <strong>CO₂</strong> (<a href="#co2">voir plus bas</a>), <strong>Prix de gros</strong> ou <strong>Coût au prix de gros</strong> (<a href="#marche">§ 7</a>). Juste au-dessus, quatre réglages, communs à la carte et à la comparaison de deux compteurs :</p>
       <table>
         <tr><th>Réglage</th><th>Rôle</th></tr>
         <tr><td>Vue</td><td><strong>Par jour</strong> : une ligne par jour, la plus récente en haut (la vue « long »). <strong>Par mois</strong> : un petit graphique par mois (jours en abscisse, heures en ordonnée, 0 h en haut). Au départ : par jour pour un compteur, par mois pour un fichier.</td></tr>
@@ -142,7 +144,7 @@
         <li>La bascule vaut aussi pour la <a href="#comparer">comparaison de deux PRM</a>. L'export « Données CSV » reste en puissance. Les données d'exemple utilisent une intensité fictive.</li>
       </ul>
       <h3 id="comparer">Comparer deux PRM</h3>
-      <p>Le bloc « Comparer deux PRM », sous la carte de chaleur, compare la <strong>consommation</strong> du compteur affiché (A) à celle d'un second compteur (B) : un autre logement, une résidence secondaire… Les prix et la tension réseau ne sont pas comparés.</p>
+      <p>Dans l'onglet <strong>Conso</strong>, « Comparer à un autre » remplace la carte de chaleur par la comparaison de deux compteurs. Elle compare la <strong>consommation</strong> du compteur affiché (A) à celle d'un second compteur (B) : un autre logement, une résidence secondaire… Les prix et la tension réseau ne sont pas comparés.</p>
       <ul>
         <li><strong>Charger B</strong> : par l'API (PRM et token ; laissé vide, le token est celui saisi pour A, utile si un même compte conso.boris.sh couvre les deux compteurs) ou par un fichier (CSV ou Excel), que A vienne de l'API ou d'un fichier : les quatre combinaisons fonctionnent. Par l'API, B est demandé sur la fin de la période de A, sur 30 jours au plus et selon les appels restants aujourd'hui pour ce PRM (21 jours le premier jour). Si A est plus long, seuls ces jours sont comparés ; pour comparer toute la période, importez le fichier Enedis de B.</li>
         <li><strong>Même réglages que la carte</strong> : pas de temps, agrégation (moyenne ou maximum), plafond et vue (par jour ou par mois). Seuls les créneaux présents dans les deux séries sont comparés ; les jours présents d'un seul côté sont signalés.</li>
@@ -160,7 +162,7 @@
 
       <details class="block doc-section" id="decomposer">
       <summary><h2>6. Décomposer la consommation</h2></summary>
-      <p>Le bloc « Décomposer la consommation » répartit l'énergie entre plusieurs parts. Deux entrées, à utiliser seules ou ensemble :</p>
+      <p>L'onglet <strong>Décomposer</strong> répartit l'énergie entre plusieurs parts. Deux entrées, à utiliser seules ou ensemble :</p>
       <table>
         <tr><th>Entrée</th><th>Ce qu'OptiWatt en fait</th></tr>
         <tr><td><strong>Appareils mesurés</strong> (trois au plus)</td><td>Un fichier de courbe de charge par appareil : prise connectée, sous-compteur, borne de recharge… Même lecture que l'<a href="#csv">import</a> (CSV, Excel ou ZIP, plusieurs fichiers, choix des colonnes en cas de doute). Un index cumulé en kWh et l'historique irrégulier d'un capteur (Home Assistant) sont convertis en puissance. La courbe est ramenée au pas du compteur, puis <strong>soustraite</strong> du total. Seules les mesures communes à toutes les courbes comptent.</td></tr>
@@ -276,8 +278,6 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
           </ul>
           Ta consommation est alors valorisée à ton tarif, en plus du prix spot : tuile « Valorisation à ton tarif » (coût, prix moyen payé, part en heures creuses) et tableau comparatif (coût au prix de gros, coût à ton tarif détaillé par plage, écart, part du prix de gros). En heures creuses / heures pleines, le tableau donne aussi <strong>ton prix capté spot dans chaque plage</strong> : il dit si tes heures creuses tombent vraiment sur les heures où le marché est bon marché. L'écart correspond à l'acheminement (TURPE), aux taxes, aux coûts et à la marge du fournisseur : ce n'est pas une économie possible ; l'abonnement n'est pas compté. Le tarif est gardé sur l'appareil (stockage local) ; il sert aussi au simulateur de batterie.</li>
       </ul>
-      <h3>Blocs repliables</h3>
-      <p>Sous les indicateurs, la carte de chaleur (avec ses exports), les blocs « Comparer deux PRM », « Décomposer la consommation », « Prix de gros », « Tension réseau » et « Simuler une batterie » sont repliés au départ : cliquez sur leur titre pour les ouvrir. Le bouton <strong>Tout déplier</strong> (ou <strong>Tout replier</strong>) agit sur tous les blocs à la fois. L'état de chaque bloc est gardé sur l'appareil.</p>
       <h3>Source et calcul</h3>
       <ul>
         <li>Les prix viennent de la <a href="https://transparency.entsoe.eu" rel="noopener">plateforme de transparence ENTSO-E</a> (zone France), via le relais (voir <a href="#relais">§ 12</a>). Ils sont au pas de 15 minutes depuis octobre 2025, horaires avant. La consommation nationale vient de la même plateforme (« Actual Total Load », consommation réalisée).</li>
@@ -288,12 +288,12 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
 
       <details class="block doc-section" id="tension">
       <summary><h2>8. Tension sur le réseau électrique</h2></summary>
-      <p>Le bloc repliable <strong>Tension réseau</strong> croise votre courbe de charge avec deux signaux publiés par RTE :</p>
+      <p>L'onglet <strong>Tension</strong> croise votre courbe de charge avec deux signaux publiés par RTE :</p>
       <ul>
         <li><strong>Ecowatt</strong> : un signal par heure. Vert (0 ou 1, 0 quand la production est en plus largement décarbonée), orange (2, système tendu), rouge (3, système très tendu).</li>
         <li><strong>Déséquilibre du système</strong> : écart entre production et consommation sur le réseau, en MW (moyenne sur chaque quart d'heure). Positif quand le système est excédentaire, négatif quand il est déficitaire. Il est accompagné du <strong>prix de règlement des écarts</strong> (€/MWh), le prix auquel RTE facture ou rémunère les écarts des responsables d'équilibre sur ce quart d'heure.</li>
       </ul>
-      <p>Une demi-heure est <strong>en tension</strong> si Ecowatt est orange ou rouge, ou si le déficit dépasse le <strong>seuil</strong> réglable avec le curseur placé sous le graphique du déséquilibre (600 MW par défaut, gardé sur l'appareil). Le bloc affiche :</p>
+      <p>Une demi-heure est <strong>en tension</strong> si Ecowatt est orange ou rouge, ou si le déficit dépasse le <strong>seuil</strong> réglable avec le curseur placé sous le graphique du déséquilibre (600 MW par défaut, gardé sur l'appareil). L'onglet affiche :</p>
       <table>
         <tr><th>Indicateur</th><th>Calcul</th></tr>
         <tr><td>Conso en Ecowatt orange / rouge</td><td>Énergie consommée pendant un signal orange ou rouge, et sa part dans la consommation des jours archivés.</td></tr>
@@ -324,7 +324,7 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
 
       <details class="block doc-section" id="batterie">
       <summary><h2>9. Simuler une batterie</h2></summary>
-      <p>Le bloc repliable <strong>Simuler une batterie</strong> estime ce qu'aurait rapporté une batterie domestique pilotée sur le prix spot, avec un contrat dont le prix suit le marché day-ahead. Il faut que les prix de gros soient chargés (bloc « Prix de gros »). Une <a href="algorithme.html">explication animée de l'algorithme</a> montre pas à pas comment il décide.</p>
+      <p>L'onglet <strong>Batterie</strong> estime ce qu'aurait rapporté une batterie domestique pilotée sur le prix spot, avec un contrat dont le prix suit le marché day-ahead. Il faut que les prix de gros soient chargés (onglet « Prix »). Une <a href="algorithme.html">explication animée de l'algorithme</a> montre pas à pas comment il décide.</p>
       <h3>Paramètres</h3>
       <table>
         <tr><th>Paramètre</th><th>Rôle</th></tr>
@@ -343,7 +343,7 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
         <li><strong>Bilan équitable</strong> : l'énergie présente au départ n'est pas gratuite, la variation du stock entre début et fin est valorisée au prix spot moyen de la période.</li>
       </ul>
       <h3>Résultats</h3>
-      <p><strong>Valorisation à ton tarif.</strong> Si ton tarif est saisi (bloc « Prix de gros », rubrique « Mon tarif »), la simulation est faite deux fois : une stratégie optimisée sur le prix spot (avec réseau et taxes éventuels), et une stratégie optimisée sur ton tarif (TTC, donc sans frais de réseau ajoutés), qui s'applique à la charge comme à la décharge. Avec des heures creuses, la batterie se charge en heures creuses et restitue en heures pleines ; avec l'option base, le prix est le même à toute heure et la batterie ne rapporte rien (sauf réinjection). La réinjection éventuelle est payée au prix de la colonne : prix spot, ou ton tarif du créneau. Le bilan montre les deux colonnes côte à côte ; un sélecteur choisit la stratégie détaillée dans les tuiles, l'explication et les graphiques (le prix y est affiché en €/MWh : 0,1696 €/kWh = 169,6 €/MWh).</p>
+      <p><strong>Valorisation à ton tarif.</strong> Si ton tarif est saisi (onglet « Prix », rubrique « Mon tarif »), la simulation est faite deux fois : une stratégie optimisée sur le prix spot (avec réseau et taxes éventuels), et une stratégie optimisée sur ton tarif (TTC, donc sans frais de réseau ajoutés), qui s'applique à la charge comme à la décharge. Avec des heures creuses, la batterie se charge en heures creuses et restitue en heures pleines ; avec l'option base, le prix est le même à toute heure et la batterie ne rapporte rien (sauf réinjection). La réinjection éventuelle est payée au prix de la colonne : prix spot, ou ton tarif du créneau. Le bilan montre les deux colonnes côte à côte ; un sélecteur choisit la stratégie détaillée dans les tuiles, l'explication et les graphiques (le prix y est affiché en €/MWh : 0,1696 €/kWh = 169,6 €/MWh).</p>
       <p>Économie la première année et sur la durée de garantie, temps de retour, cycles, bilan détaillé, stratégie expliquée en clair, puis : une semaine type (prix, charge de la batterie, charges et décharges), la couverture de la consommation à chaque instant (part fournie par le réseau et par la batterie, recharge au-dessus), le profil moyen par créneau, l'économie cumulée année par année et, à la demande (bouton <em>Calculer</em>), l'économie selon la capacité. Le calcul tourne en arrière-plan : quelques secondes pour une année de données.</p>
       </details>
 

@@ -19,8 +19,7 @@ import { attachPrices, capturedBy, capturedUnit, compareOffer, demoLoads, demoPr
 const CAP_OPTIONS = [3, 6, 9, 12, 15, 18, 24, 30, 36];
 const STORE_KEY = 'optiwatt.settings';
 const BATTERY_KEY = 'optiwatt.batterie'; // derniers paramètres du simulateur de batterie
-// Blocs dépliés (heatmap, prix…), gardés sur l'appareil. « 2 » : tous repliés par défaut depuis le 28/12/2026, l'ancien état est oublié.
-const BLOCKS_KEY = 'optiwatt.blocs2';
+const VIEW_KEY = 'optiwatt.vue'; // dernier onglet ouvert
 const OFFER_KEY = 'optiwatt.offre'; // ancien prix unique du kWh (repris comme tarif base)
 const TARIFF_KEY = 'optiwatt.tarif'; // tarif saisi : { kind, base, hp, hc, ranges } (textes)
 const TENSION_SORT_KEY = 'optiwatt.tri-tension'; // classement du tableau des demi-heures en tension
@@ -124,8 +123,9 @@ function tariffLabel(t) {
   return `heures pleines à ${euroKWh(t.hp)}/kWh, heures creuses à ${euroKWh(t.hc)}/kWh (HC ${ranges})`;
 }
 
-function renderKpis(el, s, m, t) {
-  if (!s) { el.replaceChildren(); return; }
+/** Indicateurs de consommation dans `el`, de prix dans `priceEl` (onglet Prix). */
+function renderKpis(el, priceEl, s, m, t) {
+  if (!s) { el.replaceChildren(); priceEl.replaceChildren(); return; }
   const at = s.peakAt;
   const peakWhen = `${String(at.getUTCDate()).padStart(2, '0')}/${String(at.getUTCMonth() + 1).padStart(2, '0')} à ${String(at.getUTCHours()).padStart(2, '0')}h${String(at.getUTCMinutes()).padStart(2, '0')}`;
   const tiles = [
@@ -147,7 +147,8 @@ function renderKpis(el, s, m, t) {
       ? `${euroKWh(t.avgPrice)}/kWh en moyenne · ${fmt(t.hcShare * 100)} % en heures creuses`
       : `${euroKWh(t.avgPrice)}/kWh (option base), TTC`]);
   }
-  renderTiles(el, tiles);
+  renderTiles(el, tiles.slice(0, 3));
+  renderTiles(priceEl, tiles.slice(3));
 }
 
 // ---------- Calcul du simulateur de batterie en arrière-plan (Web Worker) ----------
@@ -181,11 +182,12 @@ function renderTiles(el, tiles) {
   }));
 }
 
-/** Zone de résultat : indicateurs, carte de chaleur et ses réglages, blocs repliables. */
+/** Zone de résultat : indicateurs, onglets, carte de chaleur et ses réglages. */
 function makePanel(panelEl) {
   const state = { points: null, metric: 'power', filePrefix: 'optiwatt', label: 'A', compare: null, chart: null, priced: null, priceError: '', demo: false, loadId: 0, tension: null, tensionError: '', tensionLoadId: 0, battery: null, co2: null, co2Intensity: null, co2Error: '', co2Loading: null };
   const chartEl = panelEl.querySelector('[data-chart]');
   const kpisEl = panelEl.querySelector('[data-kpis]');
+  const priceKpisEl = panelEl.querySelector('[data-kpis-price]');
   const exportsEl = panelEl.querySelector('[data-exports]');
 
   // ---------- Réglages de la carte : vue, pas de temps, agrégation, plafond ----------
@@ -252,32 +254,48 @@ function makePanel(panelEl) {
       (s.coverage < 0.999 ? ` Intensité disponible pour ${fmt(s.coverage * 100)} % des mesures.` : '');
   }
 
-  // Blocs repliables (<details data-block>) et bouton « Tout replier / Tout déplier »
-  const blocksBar = panelEl.querySelector('[data-blocks-bar]');
-  const toggleAllBtn = panelEl.querySelector('[data-toggle-all]');
-  const blocks = [...panelEl.querySelectorAll('details[data-block]')];
-  const savedBlocks = store.get(BLOCKS_KEY, {});
-  for (const b of blocks) {
-    if (b.dataset.block in savedBlocks) b.open = savedBlocks[b.dataset.block];
-    b.addEventListener('toggle', () => {
-      store.set(BLOCKS_KEY, { ...store.get(BLOCKS_KEY, {}), [b.dataset.block]: b.open });
-      syncToggleAll();
-      // Un bloc replié au moment du rendu a des graphiques à la largeur par défaut : on redessine à l'ouverture
-      if (b.open && state.points) panel.render();
-    });
+  // Une vue à la fois ; la consommation réunit la carte de chaleur et la comparaison, qui partagent les réglages
+  const blocksBar = panelEl.querySelector('[data-blocks-bar]'); // toujours affichée : donne la largeur des graphiques
+  const blocks = [...panelEl.querySelectorAll('[data-block]')];
+  const viewButtons = [...panelEl.querySelectorAll('[data-view]')];
+  const modeRadios = [...panelEl.querySelectorAll('input[name=conso-mode]')];
+  const TITLES = { conso: 'Ma consommation', decomposition: 'Décomposer la consommation', prix: 'Prix de gros', tension: 'Tension réseau', batterie: 'Simuler une batterie' };
+  const chartWidth = () => blocksBar.clientWidth || 720;
+  const emptyEl = panelEl.querySelector('[data-view-empty]');
+  let scrolls = {}; // position de lecture de chaque onglet
+  let currentView = null;
+  function syncBlocks() {
+    const mode = modeRadios.find((r) => r.checked).value;
+    for (const b of blocks) b.classList.toggle('off', b.dataset.block !== (currentView === 'conso' ? mode : currentView));
   }
-  /** Largeur des graphiques : celle de la carte, ou de la barre des blocs quand la carte est repliée. */
-  const chartWidth = () => chartEl.clientWidth || blocksBar.clientWidth || 720;
-  const visibleBlocks = () => blocks.filter((b) => !b.hidden);
-  function syncToggleAll() {
-    const anyOpen = visibleBlocks().some((b) => b.open);
-    toggleAllBtn.textContent = anyOpen ? 'Tout replier' : 'Tout déplier';
-    toggleAllBtn.setAttribute('aria-expanded', String(anyOpen));
+  function showView(name) {
+    if (name === currentView) { window.scrollTo(0, 0); return; }
+    if (currentView) scrolls[currentView] = window.scrollY;
+    currentView = name;
+    store.set(VIEW_KEY, name);
+    syncBlocks();
+    for (const el of panelEl.querySelectorAll('[data-in]')) el.classList.toggle('off', el.dataset.in !== name);
+    for (const v of viewButtons) v.dataset.view === name ? v.setAttribute('aria-current', 'true') : v.removeAttribute('aria-current');
+    panelEl.querySelector('[data-view-title]').textContent = TITLES[name];
+    syncEmpty();
+    if (!state.points) return;
+    if (name === 'decomposition') decomposition.render(); // calculée seulement quand on la regarde
+    window.scrollTo(0, scrolls[name] ?? 0);
   }
-  toggleAllBtn.addEventListener('click', () => {
-    const open = !visibleBlocks().some((b) => b.open);
-    for (const b of visibleBlocks()) b.open = open;
-  });
+  /** Un onglet dont les données n'ont pas (ou pas encore) été reçues le dit au lieu de rester vide. */
+  function syncEmpty() {
+    const waiting = state.points && blocks.some((b) => b.dataset.block === currentView && b.hidden);
+    emptyEl.hidden = !waiting;
+    if (!waiting) return;
+    emptyEl.textContent = currentView === 'batterie' && state.priceError
+      ? `La simulation a besoin des prix de gros, qui n'ont pas pu être chargés. ${state.priceError}`
+      : currentView === 'tension' ? 'Chargement des signaux du réseau…' : 'Chargement des prix de marché…';
+  }
+  for (const v of viewButtons) v.addEventListener('click', () => showView(v.dataset.view));
+  for (const r of modeRadios) r.addEventListener('change', syncBlocks);
+  store.set('optiwatt.blocs2', null); // état des anciens blocs repliables
+  const lastView = store.get(VIEW_KEY);
+  showView(lastView in TITLES ? lastView : 'conso');
   const marketEl = panelEl.querySelector('[data-market]');
   const marketNoteEl = panelEl.querySelector('[data-market-note]');
   const profileEl = panelEl.querySelector('[data-profile]');
@@ -502,7 +520,7 @@ function makePanel(panelEl) {
     const t = currentTariff();
     bTariffNote.innerHTML = '';
     if (t) bTariffNote.append('Ton tarif : ', tariffLabel(t), '. La batterie est aussi simulée et valorisée à ce tarif.');
-    else bTariffNote.append('Pour valoriser aussi la batterie à ton tarif (base ou heures creuses / heures pleines), saisis-le dans le bloc « Prix de gros », rubrique « Mon tarif ».');
+    else bTariffNote.append('Pour valoriser aussi la batterie à ton tarif (base ou heures creuses / heures pleines), saisis-le dans l’onglet « Prix », rubrique « Mon tarif ».');
   }
   renderBatteryTariffNote();
   const saved = store.get(BATTERY_KEY, {});
@@ -947,7 +965,7 @@ function makePanel(panelEl) {
   }
 
   const decomposition = mountDecompose(panelEl.querySelector('[data-decompose]'), {
-    store, cache, getState: () => state, width: () => chartWidth(),
+    store, cache, getState: () => state, width: () => chartWidth(), isShown: () => currentView === 'decomposition',
   });
 
   const panel = {
@@ -964,13 +982,14 @@ function makePanel(panelEl) {
       const m = summarizeMarket(state.priced);
       const t = tariffSummary();
       renderOffer(m, t);
-      renderKpis(kpisEl, summarize(state.points), m, t);
+      renderKpis(kpisEl, priceKpisEl, summarize(state.points), m, t);
     },
     /** `kind` = origine des mesures : 'api' ou 'file'. */
     setPoints(points, { kind, demo = false, label = 'A' }) {
       applyDefaults(kind);
       if (!state.compare) { cForm.source.value = kind === 'api' ? 'api' : 'csv'; syncSource(); }
       panelEl.hidden = false;
+      scrolls = {};
       Object.assign(state, { points, filePrefix: kind === 'api' ? 'optiwatt-courbe' : 'optiwatt-enedis', demo, label, priced: null, priceError: '', tension: null, tensionError: '', co2: null, co2Intensity: null, co2Error: '', co2Loading: null });
       weekEl.replaceChildren();
       tensionWeekEl.replaceChildren();
@@ -990,7 +1009,6 @@ function makePanel(panelEl) {
       settings.agg.disabled = single || !power;
       settings.agg.title = !power ? 'Prix moyenné, coût et CO₂ sommés sur chaque case' : single ? 'Une seule mesure par case à ce pas de temps : rien à agréger' : '';
       settings.cap.disabled = !power;
-      blocksBar.hidden = false; // avant de mesurer la largeur
       const width = chartWidth();
       const market = renderMarket(step, width);
       renderTension(width);
@@ -1000,8 +1018,8 @@ function makePanel(panelEl) {
       renderCompare(width, { view, cap, agg, step, metric });
       decomposition.render();
       if (state.priced && !bForm.dataset.coverageFor) { bForm.dataset.coverageFor = '1'; renderCoverage(); }
-      renderKpis(kpisEl, summarize(state.points), market, market && tariffSummary());
-      syncToggleAll();
+      renderKpis(kpisEl, priceKpisEl, summarize(state.points), market, market && tariffSummary());
+      syncEmpty();
       for (const r of unitRadios) r.checked = r.value === metric;
       const source = power ? state.points : co2 ? state.co2 : state.priced;
       renderCo2Note(co2 && Boolean(source));

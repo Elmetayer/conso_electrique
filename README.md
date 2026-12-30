@@ -31,7 +31,9 @@ Navigateur ──► GitHub Pages (web/, site statique)
 
 L'import de fichier n'utilise pas le relais : il est traité entièrement dans le navigateur.
 
-**Un seul jeu de données à la fois :** le bloc de chargement (compteur ou fichier) se réduit à une ligne une fois les données affichées. La grandeur affichée et les réglages de la carte sont dans le bloc « Carte de chaleur ».
+**Un seul jeu de données à la fois :** le bloc de chargement (compteur ou fichier) se réduit à une ligne une fois les données affichées.
+
+**Cinq onglets, un à la fois :** Conso, Décomposer, Prix, Tension et Batterie (barre en bas de l'écran sur téléphone, en haut sur ordinateur). Les réglages de la carte sont dans Conso, où ils servent aussi à la comparaison de deux compteurs.
 
 **Passer de l'application à la documentation :** les mesures affichées ne vivent qu'en mémoire. `web/src/pages.js` ouvre donc `docs.html` et `algorithme.html` à la place de l'application, sans recharger la page, puis la réaffiche telle quelle. Actualiser la page efface toujours les mesures.
 

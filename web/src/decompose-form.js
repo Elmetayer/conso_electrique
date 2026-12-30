@@ -15,11 +15,11 @@ const dmy = (iso) => iso.split('-').reverse().join('/');
 const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
 /**
- * @param {HTMLElement} root bloc <details> issu du index.html
- * @param {{ store: object, cache: object, getState: () => { points: object[]|null, demo: boolean, filePrefix: string }, width: () => number }} ctx
+ * @param {HTMLElement} root section issue du index.html
+ * @param {{ store: object, cache: object, getState: () => { points: object[]|null, demo: boolean, filePrefix: string }, width: () => number, isShown: () => boolean }} ctx
  * @returns {{ render: () => void, reset: () => void }} reset = d'autres mesures ont été chargées
  */
-export function mountDecompose(root, { store, cache, getState, width }) {
+export function mountDecompose(root, { store, cache, getState, width, isShown }) {
   const $ = (name) => root.querySelector(`[data-d-${name}]`);
   const deviceInput = $('device-file');
   const signalInput = $('signal-file');
@@ -241,7 +241,7 @@ export function mountDecompose(root, { store, cache, getState, width }) {
     $('demo').hidden = !state.demo;
     syncSource();
     const box = $('result');
-    if (!root.open) return; // redessiné à l'ouverture du bloc
+    if (!isShown()) return; // redessiné à l'ouverture de l'onglet
     const result = compute(state);
     box.hidden = result === undefined;
     if (result === undefined) return;
