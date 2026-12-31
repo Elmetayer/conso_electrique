@@ -312,6 +312,11 @@ section.block { margin: 0; }
 .views button:hover { color: var(--ink); }
 .views button[aria-current] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
 .views button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.views .short { display: none; }
+@media (max-width: 900px) {
+  .views .long { display: none; }
+  .views .short { display: inline; }
+}
 .views svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
 @media (max-width: 640px) {
   .views { position: fixed; inset: auto 0 0 0; top: auto; margin: 0; padding: 0 0.25rem env(safe-area-inset-bottom); gap: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: 0 -2px 12px rgb(0 0 0 / 0.07); z-index: 20; }
@@ -334,6 +339,9 @@ section.block { margin: 0; }
 .battery .tariff-box { margin-top: 0.8rem; }
 .tariff-box h3 { margin: 0 0 0.3rem; font-size: 1rem; }
 .tariff-box .actions { margin-top: 0.6rem; }
+.offers { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 0.8rem; }
+.offers [data-load] { margin-top: 0.5rem; }
+.offers h4 { margin: 0 0 0.3rem; font-size: 0.95rem; }
 [data-offers] .inline-controls { margin: 0.4rem 0; }
 .offers-table td { vertical-align: top; }
 .offers-table td.num { white-space: nowrap; }

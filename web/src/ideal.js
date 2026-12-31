@@ -1,11 +1,11 @@
 // Recherche d'un tarif idéal, avec une définition par onglet :
-// - Prix : la facture totale la plus basse, sans changer ses habitudes (cheapestTariffs) ;
+// - Coût : la facture totale la plus basse, sans changer ses habitudes (cheapestTariffs) ;
 // - Batterie : le plus petit écart de prix qui rembourse la batterie pendant sa garantie (paybackTariffs).
 //
 // Sans contrainte, le meilleur tarif serait gratuit. Les prix sont donc toujours calés sur le marché : pour chaque
 // plage, coût = prix spot moyen de la plage, pondéré par la consommation française (moyenne simple si elle manque),
 // TVA comprise. On compare des formes de tarif, de la plus simple (un prix) à la plus dynamique (prix spot).
-// - Prix : prix d'une plage = coût + fixe, le même `fixe` (€/kWh TTC : réseau, taxes, marge) pour toutes les formes ;
+// - Coût : prix d'une plage = coût + fixe, le même `fixe` (€/kWh TTC : réseau, taxes, marge) pour toutes les formes ;
 // - Batterie : prix = coût × k + constante. k règle l'écart entre les plages (1 = celui du marché) ; la constante est
 //   calculée pour que la facture sans batterie reste celle d'aujourd'hui.
 
@@ -175,7 +175,7 @@ export function fixedPart(points, tariff) {
   return (cost - market) / kwh;
 }
 
-// ---------- Onglet Prix : la facture la plus basse ----------
+// ---------- Onglet Coût : la facture la plus basse ----------
 
 /** Par classe de jours et par heure : énergie consommée, et coût de marché (poids et somme). */
 function hourProfiles(points, classes) {

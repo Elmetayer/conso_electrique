@@ -128,7 +128,7 @@ function tariffLabel(t) {
   return `heures pleines à ${euroKWh(t.hp)}/kWh, heures creuses à ${euroKWh(t.hc)}/kWh (HC ${ranges})`;
 }
 
-/** Indicateurs de consommation dans `el`, de prix dans `priceEl` (onglet Prix). */
+/** Indicateurs de consommation dans `el`, de prix dans `priceEl` (onglet « Coût de ma consommation »). */
 function renderKpis(el, priceEl, s, m, t) {
   if (!s) { el.replaceChildren(); priceEl.replaceChildren(); return; }
   const at = s.peakAt;
@@ -265,7 +265,7 @@ function makePanel(panelEl) {
   const blocks = [...panelEl.querySelectorAll('[data-block]')];
   const viewButtons = [...panelEl.querySelectorAll('[data-view]')];
   const modeRadios = [...panelEl.querySelectorAll('input[name=conso-mode]')];
-  const TITLES = { conso: 'Ma consommation', decomposition: 'Décomposer la consommation', prix: 'Prix de gros', tension: 'Tension réseau', batterie: 'Simuler une batterie' };
+  const TITLES = { conso: 'Ma consommation', decomposition: 'Décomposer la consommation', prix: 'Coût de ma consommation', tension: 'Tension réseau', batterie: 'Simuler une batterie' };
   const chartWidth = () => blocksBar.clientWidth || 720;
   const emptyEl = panelEl.querySelector('[data-view-empty]');
   let scrolls = {}; // position de lecture de chaque onglet
@@ -285,7 +285,7 @@ function makePanel(panelEl) {
     panelEl.querySelector('[data-view-title]').textContent = TITLES[name];
     syncEmpty();
     if (!state.points) return;
-    if (name === 'batterie') scheduleUpdate(); // le tarif a pu changer dans l'onglet Prix
+    if (name === 'batterie') scheduleUpdate(); // le tarif a pu changer dans l'onglet « Coût de ma consommation »
     if (name === 'decomposition') decomposition.render(); // calculée seulement quand on la regarde
     window.scrollTo(0, scrolls[name] ?? 0);
   }
@@ -714,7 +714,7 @@ function makePanel(panelEl) {
     if (mode === 'current') tariff = currentTariff();
     else if (mode === 'ideal') {
       tariff = currentTariff();
-      if (!tariff) error = 'Renseigne d\'abord ton tarif actuel (onglet Prix) : le tarif idéal garde la même facture sans batterie.';
+      if (!tariff) error = 'Renseigne d\'abord ton tarif actuel (onglet « Coût de ma consommation ») : le tarif idéal garde la même facture sans batterie.';
       else if (!batteryPrice) error = 'Indique le prix de la batterie installée : le tarif idéal est celui qui la rembourse.';
     } else if (advice) {
       tariff = toTariff({ ...testRaw, kind: 'hchp', hc: testRaw.hp });

@@ -89,7 +89,7 @@
       <nav class="views" data-views aria-label="Analyses">
         <button type="button" data-view="conso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z"/></svg>Conso</button>
         <button type="button" data-view="decomposition"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9h9M12 3a9 9 0 1 0 9 9M12 12l-6.4 6.4"/></svg>Décomposer</button>
-        <button type="button" data-view="prix"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6.5A7 7 0 1 0 18 17.5M3 10.5h10M3 13.5h10"/></svg>Prix</button>
+        <button type="button" data-view="prix" aria-label="Coût de ma consommation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6.5A7 7 0 1 0 18 17.5M3 10.5h10M3 13.5h10"/></svg><span class="long">Coût de ma consommation</span><span class="short">Prix</span></button>
         <button type="button" data-view="tension"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg>Tension</button>
         <button type="button" data-view="batterie"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h15v8H3zM21 11v2M6 11v2M9.5 11v2M13 11v2"/></svg>Batterie</button>
       </nav>
@@ -100,6 +100,7 @@
         <h3>Mon tarif</h3>
         <p class="market-note">Le prix TTC du kWh indiqué sur ta facture. Ta consommation est valorisée à ce tarif, en plus du prix de gros, et la simulation de batterie part de lui. Il est gardé sur cet appareil.</p>
         <div class="tariff-form" data-tariff></div>
+        <div class="offers" data-offers></div>
       </div>
       <div class="kpis" data-kpis-price data-in="prix"></div>
       <p class="placeholder" data-view-empty role="status" hidden></p>
@@ -247,7 +248,6 @@
         <h3>Coût au prix de gros, par jour</h3>
         <div class="chart" data-daily></div>
       </section>
-      <div class="tariff-box" data-in="prix" data-offers></div>
       <section class="block tension" data-block="tension" data-tension hidden>
         <p class="market-note">Deux signaux publiés par RTE : <strong>Ecowatt</strong> (par heure : vert, orange si le système est tendu, rouge s'il est très tendu) et le <strong>déséquilibre du système</strong> (écart entre production et consommation, en MW). Une demi-heure est « en tension » si Ecowatt est orange ou rouge, ou si le déficit dépasse le seuil.</p>
         <p class="market-note" data-tension-note></p>
