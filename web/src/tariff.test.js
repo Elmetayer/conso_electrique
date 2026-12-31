@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseTimestamp } from './data.js';
-import { attachTariff, formatRanges, hcMinutesPerDay, normalizeTariff, parseRanges, summarizeTariff } from './tariff.js';
+import { attachTariff, formatRanges, hcMinutesPerDay, hcSegments, normalizeTariff, parseRanges, summarizeTariff } from './tariff.js';
 
 const T = (s) => parseTimestamp(s);
 // Une journée au pas de 30 min, 1 kW constant ; prix spot 50 €/MWh la nuit (0 h – 6 h), 150 sinon
@@ -82,5 +82,12 @@ describe('attachTariff et summarizeTariff', () => {
 
   it('sans tarif : rien', () => {
     expect(summarizeTariff(attachTariff(day(), null), null)).toBeNull();
+  });
+});
+
+describe('hcSegments', () => {
+  it('coupe à minuit et fusionne les plages qui se touchent', () => {
+    expect(hcSegments([[1320, 360]])).toEqual([[0, 360], [1320, 1440]]);
+    expect(hcSegments([[750, 870], [840, 900]])).toEqual([[750, 900]]);
   });
 });

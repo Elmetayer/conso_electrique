@@ -48,6 +48,16 @@ function hcMask(ranges) {
 /** Minutes d'heures creuses par jour. */
 export const hcMinutesPerDay = (ranges) => hcMask(ranges).reduce((s, x) => s + x, 0);
 
+/** Heures creuses de la journée, plages fusionnées et coupées à minuit : [[0, 360], [1320, 1440]]. */
+export function hcSegments(ranges) {
+  const day = hcMask(ranges); const out = [];
+  for (let m = 0; m < 1440; m++) {
+    if (!day[m]) continue;
+    if (m && day[m - 1]) out.at(-1)[1] = m + 1; else out.push([m, m + 1]);
+  }
+  return out;
+}
+
 /**
  * Tarif complet et cohérent à partir des champs saisis, ou null s'il manque un prix ou une plage.
  * Entrée : { kind, base, hp, hc, ranges (texte) } ; prix en €/kWh (nombres > 0).

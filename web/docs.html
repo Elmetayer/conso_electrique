@@ -271,10 +271,10 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
       <ul>
         <li><strong>Ta consommation face au prix</strong> : la puissance et le prix day-ahead sur le même axe de temps, pour voir si les pics de conso tombent sur les pics de prix. Au-delà de 8 jours, un sélecteur affiche une semaine à la fois (la plus récente par défaut).</li>
         <li><strong>Ton prix capté et celui de la consommation française</strong> : par jour jusqu'à 31 jours, par semaine jusqu'à 120 jours, par mois au-delà. Point plein : votre prix capté ; point creux : celui de la consommation nationale. Orange : ce jour-là, votre kWh a coûté plus cher que le kWh moyen consommé en France ; bleu : moins cher.</li>
-        <li><strong>Mon tarif</strong> : choisis l'option de ton contrat et saisis ses prix TTC (€/kWh, sur ta facture) :
+        <li><strong>Mon tarif</strong>, tout en haut de l'onglet : choisis l'option de ton contrat et saisis ses prix TTC (€/kWh, sur ta facture) :
           <ul>
             <li><em>Base</em> : un seul prix du kWh ;</li>
-            <li><em>Heures creuses / heures pleines</em> : le prix des heures pleines, celui des heures creuses et les plages d'heures creuses (par exemple <code>22:00-06:00</code>, ou <code>01:30-07:30 ; 12:30-14:30</code> pour deux plages). Les mêmes plages valent pour tous les jours. Une demi-heure à cheval sur deux plages est valorisée au prorata des minutes.</li>
+            <li><em>Heures creuses / heures pleines</em> : le prix des heures pleines, celui des heures creuses et les plages d'heures creuses, une ligne par plage (bouton « Ajouter une plage » s'il y en a plusieurs) ; une barre dessine les heures creuses de la journée. Les mêmes plages valent pour tous les jours. Une demi-heure à cheval sur deux plages est valorisée au prorata des minutes.</li>
           </ul>
           Ta consommation est alors valorisée à ton tarif, en plus du prix spot : tuile « Valorisation à ton tarif » (coût, prix moyen payé, part en heures creuses) et tableau comparatif (coût au prix de gros, coût à ton tarif détaillé par plage, écart, part du prix de gros). En heures creuses / heures pleines, le tableau donne aussi <strong>ton prix capté spot dans chaque plage</strong> : il dit si tes heures creuses tombent vraiment sur les heures où le marché est bon marché. L'écart correspond à l'acheminement (TURPE), aux taxes, aux coûts et à la marge du fournisseur : ce n'est pas une économie possible ; l'abonnement n'est pas compté. Le tarif est gardé sur l'appareil (stockage local) ; il sert aussi au simulateur de batterie.</li>
       </ul>
@@ -324,15 +324,24 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
 
       <details class="block doc-section" id="batterie">
       <summary><h2>9. Simuler une batterie</h2></summary>
-      <p>L'onglet <strong>Batterie</strong> estime ce qu'aurait rapporté une batterie domestique pilotée sur le prix spot, avec un contrat dont le prix suit le marché day-ahead. Il faut que les prix de gros soient chargés (onglet « Prix »). Une <a href="algorithme.html">explication animée de l'algorithme</a> montre pas à pas comment il décide.</p>
+      <p>L'onglet <strong>Batterie</strong> estime ce qu'aurait rapporté une batterie domestique au tarif de votre choix et, pour comparer, avec un contrat dont le prix suit le marché day-ahead (prix spot). Il faut que les prix de gros soient chargés (onglet « Prix »). Une <a href="algorithme.html">explication animée de l'algorithme</a> montre pas à pas comment il décide.</p>
+      <h3 id="batterie-tarif">Le tarif de la simulation</h3>
+      <p>Il se choisit en premier, en haut de l'onglet :</p>
+      <ul>
+        <li><strong>Mon tarif actuel</strong> : celui saisi en haut de l'onglet « Prix ». S'il n'est pas renseigné, la simulation se fait au prix spot seulement.</li>
+        <li><strong>Un autre tarif</strong> : option, prix et plages d'heures creuses à essayer, sans toucher au tarif actuel. Un tableau compare alors la facture annuelle d'aujourd'hui (tarif actuel, sans batterie) à celle du tarif testé, sans puis avec la batterie.</li>
+        <li><strong>Conseil</strong> : quel tarif faut-il au minimum pour qu'une batterie fasse faire des économies ? À prix des heures pleines et plages d'heures creuses donnés, l'application cherche le prix des heures creuses à ne pas dépasser, donc le plus petit écart entre les deux. Elle donne deux seuils : celui où la batterie <em>commence à rapporter</em> (prix des heures creuses inférieur au prix des heures pleines × rendement) et, si le prix de la batterie est saisi, celui où elle est <em>remboursée avant la fin de la garantie</em> (trouvé en rejouant la simulation, vieillissement compris). « Simuler ce tarif » reprend le résultat comme tarif à tester.</li>
+      </ul>
+      <p><strong>Mise à jour.</strong> Après un premier calcul, changer un réglage le relance tout seul si l'application estime qu'il prendra moins de 2 secondes sur votre appareil. Sinon, une barre propose « Mettre à jour » ou « Plus tard ». Le résultat rappelle toujours le tarif avec lequel il a été calculé, et signale si les réglages ont changé depuis.</p>
       <h3>Paramètres</h3>
       <table>
         <tr><th>Paramètre</th><th>Rôle</th></tr>
         <tr><td>Période simulée</td><td>Dates de début et de fin, dans les données chargées. L'indicateur de couverture montre les mois couverts. Une « année » simulée, ce sont 12 mois réels de consommation et de prix : chargez-les avec un fichier Enedis. Avec une période plus courte, l'économie annuelle et la durée de vie sont extrapolées en supposant que toute l'année lui ressemble.</td></tr>
         <tr><td>Capacité utile, puissance max</td><td>Énergie stockable (kWh) et puissance de charge et de décharge (kW).</td></tr>
         <tr><td>Rendement</td><td>Part de l'énergie chargée qui est restituée (92 % par défaut).</td></tr>
+        <tr><td>Prix de la batterie</td><td>Facultatif : sert au temps de retour et au conseil.</td></tr>
         <tr><td>Garantie du constructeur</td><td>Durée, cycles garantis, capacité et rendement garantis en fin de garantie (en % des valeurs initiales). Capacité et rendement baissent linéairement jusqu'à ces valeurs.</td></tr>
-        <tr><td>Paramètres de la stratégie</td><td>Plage de charge utilisable, charge au départ, réseau et taxes par kWh soutiré, prix de la batterie (temps de retour), réinjection au réseau au prix spot (désactivée par défaut). La puissance souscrite (« plafond ») limite le soutirage.</td></tr>
+        <tr><td>Paramètres de la stratégie</td><td>Plage de charge utilisable, charge au départ, réseau et taxes par kWh soutiré, réinjection au réseau, payée au prix du moment (désactivée par défaut). La puissance souscrite (« plafond ») limite le soutirage.</td></tr>
       </table>
       <h3>L'algorithme</h3>
       <ul>
@@ -343,7 +352,7 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
         <li><strong>Bilan équitable</strong> : l'énergie présente au départ n'est pas gratuite, la variation du stock entre début et fin est valorisée au prix spot moyen de la période.</li>
       </ul>
       <h3>Résultats</h3>
-      <p><strong>Valorisation à ton tarif.</strong> Si ton tarif est saisi (onglet « Prix », rubrique « Mon tarif »), la simulation est faite deux fois : une stratégie optimisée sur le prix spot (avec réseau et taxes éventuels), et une stratégie optimisée sur ton tarif (TTC, donc sans frais de réseau ajoutés), qui s'applique à la charge comme à la décharge. Avec des heures creuses, la batterie se charge en heures creuses et restitue en heures pleines ; avec l'option base, le prix est le même à toute heure et la batterie ne rapporte rien (sauf réinjection). La réinjection éventuelle est payée au prix de la colonne : prix spot, ou ton tarif du créneau. Le bilan montre les deux colonnes côte à côte ; un sélecteur choisit la stratégie détaillée dans les tuiles, l'explication et les graphiques (le prix y est affiché en €/MWh : 0,1696 €/kWh = 169,6 €/MWh).</p>
+      <p><strong>Deux colonnes : tarif choisi et prix spot.</strong> La simulation est faite deux fois : une stratégie optimisée sur le prix spot (avec réseau et taxes éventuels), et une stratégie optimisée sur le tarif choisi (TTC, donc sans frais de réseau ajoutés), qui s'applique à la charge comme à la décharge. Avec des heures creuses, la batterie se charge en heures creuses et restitue en heures pleines ; avec l'option base, le prix est le même à toute heure et la batterie ne rapporte rien (sauf réinjection). La réinjection éventuelle est payée au prix de la colonne : prix spot, ou tarif du créneau. Le bilan montre les deux colonnes côte à côte ; un sélecteur choisit la stratégie détaillée dans les tuiles, l'explication et les graphiques (le prix y est affiché en €/MWh : 0,1696 €/kWh = 169,6 €/MWh).</p>
       <p>Économie la première année et sur la durée de garantie, temps de retour, cycles, bilan détaillé, stratégie expliquée en clair, puis : une semaine type (prix, charge de la batterie, charges et décharges), la couverture de la consommation à chaque instant (part fournie par le réseau et par la batterie, recharge au-dessus), le profil moyen par créneau, l'économie cumulée année par année et, à la demande (bouton <em>Calculer</em>), l'économie selon la capacité. Le calcul tourne en arrière-plan : quelques secondes pour une année de données.</p>
       </details>
 

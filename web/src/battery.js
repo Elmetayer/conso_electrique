@@ -24,6 +24,7 @@
 //   (l'énergie revendue est payée au prix du tarif du créneau).
 
 import { stepMinutes } from './data.js';
+import { attachTariff } from './tariff.js';
 
 export const DEFAULT_BATTERY = {
   capacityKWh: 5, // capacité utile
@@ -78,26 +79,28 @@ function optimizeHorizon(steps, from, to, s0, m) {
   const S = m.nStates;
   const INF = Infinity;
   let next = new Float64Array(S); // coût futur, nul à la fin de l'horizon
+  let cur = new Float64Array(S);
   const choice = new Int16Array(len * S);
+  const costs = new Float64Array(m.kDis + m.kChg + 1); // coût de chaque décision, le même quel que soit l'état de charge
   for (let k = len - 1; k >= 0; k--) {
     const st = steps[from + k];
-    const cur = new Float64Array(S).fill(INF);
+    const down = st.p == null ? 0 : m.kDis; const up = st.p == null ? 0 : m.kChg;
+    for (let d = -down; d <= up; d++) {
+      // coût fictif par kWh restitué (respect des cycles garantis) : guide le choix, hors bilan ;
+      // départage des égalités : à coût égal, le moins d'énergie déplacée (donc le moins de cycles)
+      const shadow = d < 0 ? -d * m.dq * m.etaD * m.shadow : 0;
+      costs[d + m.kDis] = stepCost(st, d, m) + shadow + TIE_BREAK * Math.abs(d);
+    }
     for (let s = 0; s < S; s++) {
       let best = INF; let bestD = 0;
-      const lo = st.p == null ? 0 : Math.max(-s, -m.kDis);
-      const hi = st.p == null ? 0 : Math.min(S - 1 - s, m.kChg);
+      const lo = Math.max(-s, -down); const hi = Math.min(S - 1 - s, up);
       for (let d = lo; d <= hi; d++) {
-        const c = stepCost(st, d, m);
-        if (c === INF) continue;
-        // coût fictif par kWh restitué (respect des cycles garantis) : guide le choix, hors bilan ;
-        // départage des égalités : à coût égal, le moins d'énergie déplacée (donc le moins de cycles)
-        const shadow = d < 0 ? -d * m.dq * m.etaD * m.shadow : 0;
-        const total = c + shadow + TIE_BREAK * Math.abs(d) + next[s + d];
+        const total = costs[d + m.kDis] + next[s + d];
         if (total < best - 1e-12) { best = total; bestD = d; }
       }
       cur[s] = best; choice[k * S + s] = bestD;
     }
-    next = cur;
+    [cur, next] = [next, cur];
   }
   const out = new Int16Array(len);
   let s = s0;
@@ -296,6 +299,45 @@ export function simulateLifetime(points, params = {}, onProgress = () => {}) {
   return { first, byYear, total: cumul, payback: paybackYears(byYear, P.batteryPrice) };
 }
 
+/**
+ * Mode conseil : à prix des heures pleines `hp` et plages d'heures creuses donnés, prix maximal des
+ * heures creuses (donc plus petit écart HP − HC) à partir duquel la batterie fait faire des économies.
+ * - gainHc : la batterie commence à rapporter. Chaque kWh pris en heures creuses en évite `roundTrip`
+ *   en heures pleines, il faut donc hc < hp × rendement (moins l'usure éventuelle) ;
+ * - payback : l'économie cumulée sur la garantie atteint le prix de la batterie (batteryPrice), ou null
+ *   sans prix. L'économie décroît quand hc monte : on encadre le seuil, en ne gardant qu'un prix vérifié.
+ *   { reachable: false, total } si même des heures creuses gratuites ne suffisent pas.
+ */
+export function adviseTariff(points, params, { hp, ranges }, onProgress = () => {}) {
+  const P = { ...DEFAULT_BATTERY, ...params, pricing: 'tariff' };
+  const floor4 = (v) => Math.floor(v * 1e4 + 1e-6) / 1e4;
+  const limit = (hp - P.wearEurPerKWh) * P.roundTrip;
+  let gainHc = floor4(limit);
+  if (limit - gainHc < 1e-6) gainHc = floor4(limit - 1e-4); // au seuil exact, le gain est nul
+  const out = { hp, ranges, gainHc: gainHc > 0 ? gainHc : null, payback: null };
+  const price = P.batteryPrice;
+  if (!(price > 0)) return out;
+  const MAX_RUNS = 10; let runs = 0;
+  const run = (hc) => {
+    const life = simulateLifetime(attachTariff(points, { kind: 'hchp', hp, hc, ranges }), P);
+    onProgress(++runs / (MAX_RUNS + 1));
+    return life;
+  };
+  const free = run(0);
+  if (free.total < price) return { ...out, payback: { reachable: false, total: free.total } };
+  let lo = 0; let fLo = free.total - price; let best = free;
+  let hi = Math.max(limit, 0); let fHi = -price;
+  while (runs <= MAX_RUNS && hi - lo > 2e-4) {
+    // interpolation (économie presque linéaire en hc), visée un peu en dessous du seuil
+    const hc = Math.min(hi - 1e-4, Math.max(lo + 1e-4, floor4(lo + ((hi - lo) * fLo) / (fLo - fHi) - 1e-4)));
+    const life = run(hc);
+    const f = life.total - price;
+    if (f >= 0) { lo = hc; fLo = f; best = life; } else { hi = hc; fHi = f; }
+  }
+  const { savingsPerYear, days, baseCost } = best.first.summary;
+  return { ...out, payback: { reachable: true, hc: lo, total: best.total, savingsPerYear, basePerYear: (baseCost / days) * 365 } };
+}
+
 /** Années (décimales) pour que le cumul des économies atteigne le prix ; null si non atteint sur la garantie. */
 export function paybackYears(byYear, price) {
   if (!(price > 0)) return null;
@@ -340,13 +382,13 @@ export function explainStrategy(result) {
   const price = (v) => (tariff ? `${num(v / 1000, 4)} €/kWh` : `${num(v)} €/MWh`);
   if (s.chargedKWh < 1e-6) {
     return [tariff
-      ? 'À ton tarif, aucun écart de prix ne couvre les pertes : la batterie reste au repos (avec l\'option base, le prix du kWh est le même à toute heure).'
+      ? 'À ce tarif, aucun écart de prix ne couvre les pertes : la batterie reste au repos (avec l\'option base, le prix du kWh est le même à toute heure).'
       : 'Sur cette période, aucun cycle ne rapporte assez pour couvrir les pertes : la batterie reste au repos.'];
   }
   const charge = mainWindows(profile, 'charge').map((w) => `${hm(w.start)} – ${hm(w.end)}`);
   const discharge = mainWindows(profile, 'discharge').map((w) => `${hm(w.start)} – ${hm(w.end)}`);
   const out = [
-    `La batterie se charge surtout ${listFr(charge)}, quand le prix est bas (${price(s.avgChargePrice)} en moyenne${tariff ? ' à ton tarif' : ''}), `
+    `La batterie se charge surtout ${listFr(charge)}, quand le prix est bas (${price(s.avgChargePrice)} en moyenne${tariff ? ' à ce tarif' : ''}), `
     + `et restitue son énergie ${listFr(discharge)}, à la place d'une électricité à ${price(s.avgDischargePrice)} en moyenne.`,
   ];
   if (s.cycleCapPerDay > 0 && s.shadowPrice > 0.5) {
@@ -356,7 +398,7 @@ export function explainStrategy(result) {
     out.push(`Un cycle est lancé dès que l'écart de prix couvre les pertes (rendement ${num(P.roundTrip * 100)} %)`
       + (s.cycleCapPerDay > 0 ? ` : la limite de ${num(P.warrantyCycles)} cycles garantis n'est pas atteinte.` : '.'));
   }
-  if (s.exportedKWh > 0.01) out.push(`${num(s.exportedKWh, 1)} kWh sont revendus au réseau au prix spot.`);
+  if (s.exportedKWh > 0.01) out.push(`${num(s.exportedKWh, 1)} kWh sont revendus au réseau ${tariff ? 'au prix du tarif' : 'au prix spot'}.`);
   return out;
 }
 

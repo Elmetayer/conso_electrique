@@ -9,11 +9,12 @@ import { bindFileImport } from './import-form.js';
 import { mountDecompose } from './decompose-form.js';
 import { keepAppAcrossPages } from './pages.js';
 import { compareProfile, comparePoints, demoPointsB } from './compare.js';
-import { coverageFlows, explainStrategy, periodCoverage, pointsBetween } from './battery.js';
+import { coverageFlows, explainStrategy, paybackYears, periodCoverage, pointsBetween } from './battery.js';
 import { attachCo2, demoCo2, fetchCo2, summarizeCo2 } from './co2.js';
 import { CLOSE_MIN, comparePeaks, fetchNationalLoad, fmtDuration } from './peak.js';
 import { DEFAULT_THRESHOLD, attachTension, demoTension, fetchEcowatt, fetchImbalance, monthsBetween, summarizeTension, tensionState, thresholdMax, topTension } from './tension.js';
-import { DEFAULT_RANGES, attachTariff, normalizeTariff, parseRanges, summarizeTariff } from './tariff.js';
+import { attachTariff, formatRanges, hcMinutesPerDay, normalizeTariff, summarizeTariff } from './tariff.js';
+import { mountTariffForm, rangesStrip } from './tariff-form.js';
 import { attachPrices, capturedBy, capturedUnit, compareOffer, demoLoads, demoPrices, fetchDayAhead, parseEuro, pointsIn, priceRange, summarizeMarket, weekWindows } from './prices.js';
 
 const CAP_OPTIONS = [3, 6, 9, 12, 15, 18, 24, 30, 36];
@@ -21,6 +22,7 @@ const STORE_KEY = 'optiwatt.settings';
 const BATTERY_KEY = 'optiwatt.batterie'; // derniers paramètres du simulateur de batterie
 const VIEW_KEY = 'optiwatt.vue'; // dernier onglet ouvert
 const OFFER_KEY = 'optiwatt.offre'; // ancien prix unique du kWh (repris comme tarif base)
+const TEST_KEY = 'optiwatt.tarif-teste'; // simulation de batterie : { mode, kind, base, hp, hc, ranges }
 const TARIFF_KEY = 'optiwatt.tarif'; // tarif saisi : { kind, base, hp, hc, ranges } (textes)
 const TENSION_SORT_KEY = 'optiwatt.tri-tension'; // classement du tableau des demi-heures en tension
 const THRESHOLD_KEY = 'optiwatt.seuil'; // seuil de déficit (MW) de la section Tension réseau
@@ -102,18 +104,15 @@ async function fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus = ()
 const fmt = (n, d = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
 
 // ---------- Tarif de l'utilisateur ----------
-const TARIFF_FIELDS = ['kind', 'base', 'hp', 'hc', 'ranges'];
 function tariffRaw() {
   const saved = store.get(TARIFF_KEY, null);
   if (saved) return saved;
   const old = store.get(OFFER_KEY, ''); // ancien champ « prix du kWh de mon offre »
   return { kind: 'base', base: old ?? '', hp: '', hc: '', ranges: '' };
 }
-/** Tarif complet ({ kind, base | hp, hc, ranges }) ou null s'il est incomplet. */
-const currentTariff = () => {
-  const r = tariffRaw();
-  return normalizeTariff({ kind: r.kind, base: parseEuro(r.base), hp: parseEuro(r.hp), hc: parseEuro(r.hc), ranges: r.ranges });
-};
+/** Tarif complet ({ kind, base | hp, hc, ranges }) à partir des textes saisis, ou null s'il est incomplet. */
+const toTariff = (r) => normalizeTariff({ kind: r.kind, base: parseEuro(r.base), hp: parseEuro(r.hp), hc: parseEuro(r.hc), ranges: r.ranges });
+const currentTariff = () => toTariff(tariffRaw());
 const euroKWh = (v) => `${fmt(v, 4)} €`;
 /** Description courte du tarif : « HC/HP : HP 0,2146 €, HC 0,1696 € (22:00-06:00) ». */
 function tariffLabel(t) {
@@ -200,6 +199,7 @@ function makePanel(panelEl) {
       chosen.add(name);
       if (name === 'cap') store.set(STORE_KEY, { ...store.get(STORE_KEY, {}), cap: +settings.cap.value });
       panel.render();
+      if (name === 'cap') scheduleUpdate(); // le plafond limite aussi la recharge de la batterie
     });
   }
   /** Réglages de départ : une courbe courte et détaillée par l'API, souvent une année entière par fichier. */
@@ -279,6 +279,7 @@ function makePanel(panelEl) {
     panelEl.querySelector('[data-view-title]').textContent = TITLES[name];
     syncEmpty();
     if (!state.points) return;
+    if (name === 'batterie') scheduleUpdate(); // le tarif a pu changer dans l'onglet Prix
     if (name === 'decomposition') decomposition.render(); // calculée seulement quand on la regarde
     window.scrollTo(0, scrolls[name] ?? 0);
   }
@@ -305,27 +306,12 @@ function makePanel(panelEl) {
   const weekEl = panelEl.querySelector('[data-week]');
   const capturedEl = panelEl.querySelector('[data-captured]');
   const capturedUnitEl = panelEl.querySelector('[data-captured-unit]');
-  const tariffEl = panelEl.querySelector('[data-tariff]');
-  const tField = (name) => tariffEl.querySelector(`[name=${name}]`);
   const offerResultEl = panelEl.querySelector('[data-offer-result]');
   weekEl.addEventListener('change', () => renderTimeline());
-  /** Remplit le formulaire du tarif et n'affiche que les champs de l'option choisie. */
-  function fillTariff(raw) {
-    for (const k of TARIFF_FIELDS) { const el = tField(k); const v = raw[k] ?? (k === 'kind' ? 'base' : ''); if (el.value !== v) el.value = v; }
-    for (const el of tariffEl.querySelectorAll('[data-kind]')) el.hidden = el.dataset.kind !== tField('kind').value;
-    const help = tariffEl.querySelector('[data-ranges-help]');
-    const bad = tField('kind').value === 'hchp' && tField('ranges').value.trim() && !parseRanges(tField('ranges').value);
-    help.classList.toggle('error', Boolean(bad));
-    help.textContent = bad ? 'Plages illisibles : écris par exemple 22:00-06:00 ou 1h30-7h30 ; 12h30-14h30.'
-      : 'Indiquées sur ta facture ou ton espace Enedis. Plusieurs plages : séparées par « ; ».';
-  }
-  fillTariff(tariffRaw());
-  tariffEl.addEventListener('input', (e) => {
-    const raw = Object.fromEntries(TARIFF_FIELDS.map((k) => [k, tField(k).value.trim()]));
-    if (e.target.name === 'kind' && raw.kind === 'hchp' && !raw.ranges) raw.ranges = DEFAULT_RANGES;
-    store.set(TARIFF_KEY, raw);
-    panel.syncTariff(raw);
+  const tariffForm = mountTariffForm(panelEl.querySelector('[data-tariff]'), {
+    onChange(raw) { store.set(TARIFF_KEY, raw); panel.syncTariff(); },
   });
+  tariffForm.set(tariffRaw());
 
   // ---------- Tension réseau (Ecowatt archivé + déséquilibre et prix des écarts via ENTSO-E + conso nationale éco2mix) ----------
   const tensionEl = panelEl.querySelector('[data-tension]');
@@ -512,24 +498,72 @@ function makePanel(panelEl) {
   const sweepBtn = panelEl.querySelector('[data-battery-sweep]');
   const bViewEl = panelEl.querySelector('[data-bview]');
   const bViewWrap = panelEl.querySelector('[data-bview-wrap]');
-  const bTariffNote = panelEl.querySelector('[data-battery-tariff-note]');
-  bViewEl.addEventListener('change', () => { panelEl.querySelector('[data-battery-sweep-chart]').replaceChildren(); renderBattery(chartWidth()); });
-  /** Résultat affiché en détail : stratégie optimisée sur le prix spot ou sur le tarif. */
+  bViewEl.addEventListener('change', () => { clearSweep(); renderBattery(chartWidth()); });
+  /** Résultat affiché en détail : stratégie optimisée sur le tarif choisi ou sur le prix spot. */
   const shownLife = () => (bViewEl.value === 'tariff' && state.battery?.tariffLife ? state.battery.tariffLife : state.battery?.life);
-  function renderBatteryTariffNote() {
+
+  // Tarif de la simulation, fixé avant tout le reste : l'actuel, un autre à tester, ou le mode conseil
+  const bModes = [...panelEl.querySelectorAll('input[name=bmode]')];
+  const bCurrentEl = panelEl.querySelector('[data-bcurrent]');
+  const bEditBtn = panelEl.querySelector('[data-bcurrent-edit]');
+  const bCopyBtn = panelEl.querySelector('[data-bcopy]');
+  const bRunBtn = bForm.querySelector('[data-battery-run]');
+  const bTestEl = panelEl.querySelector('[data-btariff-form]');
+  let testRaw = store.get(TEST_KEY, null) ?? { mode: 'current' };
+  const testForm = mountTariffForm(bTestEl, {
+    onChange(raw) { saveTest(raw); scheduleUpdate(); },
+  });
+  function saveTest(patch) { testRaw = { ...testRaw, ...patch }; store.set(TEST_KEY, testRaw); }
+  /** Copie de mon tarif, comme point de départ du tarif à tester ; en option base, le prix sert aussi d'heures pleines. */
+  const fromCurrent = () => { const r = tariffRaw(); return { ...r, hp: r.hp || r.base }; };
+  if (testRaw.kind) testForm.set(testRaw);
+
+  const MODE_NOTES = {
+    other: 'Un tarif à essayer, sans toucher à ton tarif actuel : change l\'option, les prix ou les plages.',
+    advice: 'Quel tarif faut-il au minimum pour qu\'une batterie fasse faire des économies ? Indique le prix des heures pleines et les plages d\'heures creuses : l\'application cherche le prix des heures creuses à ne pas dépasser, donc le plus petit écart entre les deux.',
+  };
+  function renderBatteryTariff() {
+    const { mode } = testRaw;
     const t = currentTariff();
-    bTariffNote.innerHTML = '';
-    if (t) bTariffNote.append('Ton tarif : ', tariffLabel(t), '. La batterie est aussi simulée et valorisée à ce tarif.');
-    else bTariffNote.append('Pour valoriser aussi la batterie à ton tarif (base ou heures creuses / heures pleines), saisis-le dans l’onglet « Prix », rubrique « Mon tarif ».');
+    for (const r of bModes) r.checked = r.value === mode;
+    panelEl.querySelector('[data-bmode-note]').textContent = mode !== 'current' ? MODE_NOTES[mode]
+      : t ? `${tariffLabel(t).replace(/^./, (c) => c.toUpperCase())}.${t.kind === 'base' ? ' Le prix est le même à toute heure : une batterie ne peut rien y gagner. Essaie un autre tarif, ou le conseil.' : ''}`
+        : 'Ton tarif n\'est pas encore renseigné : la simulation se fera au prix spot seulement.';
+    bCurrentEl.hidden = mode !== 'current';
+    bCurrentEl.replaceChildren(...(t?.kind === 'hchp' ? [rangesStrip(t.ranges)] : []));
+    bTestEl.hidden = mode === 'current';
+    testForm.show(mode === 'advice' ? ['hp', 'ranges'] : null);
+    bEditBtn.hidden = mode !== 'current';
+    bEditBtn.textContent = t ? 'Modifier mon tarif' : 'Renseigner mon tarif';
+    bCopyBtn.hidden = mode === 'current' || !t;
+    bRunBtn.textContent = mode === 'advice' ? 'Chercher le tarif minimum' : 'Lancer la simulation';
+    bResult.hidden = mode === 'advice' || !state.battery;
+    adviceEl.hidden = mode !== 'advice' || !state.advice;
   }
-  renderBatteryTariffNote();
+  function setMode(mode) {
+    if (mode !== 'current' && !testRaw.kind) { saveTest(fromCurrent()); testForm.set(testRaw); }
+    if (mode === 'advice' && !testRaw.hp && testRaw.base) { saveTest({ hp: testRaw.base }); testForm.set(testRaw); }
+    saveTest({ mode });
+    bStatus.textContent = '';
+    renderBatteryTariff();
+    scheduleUpdate();
+  }
+  for (const r of bModes) r.addEventListener('change', () => setMode(r.value));
+  bEditBtn.addEventListener('click', () => { showView('prix'); window.scrollTo(0, 0); });
+  bCopyBtn.addEventListener('click', () => { saveTest(fromCurrent()); testForm.set(testRaw); renderBatteryTariff(); scheduleUpdate(); });
+  const adviceEl = panelEl.querySelector('[data-battery-advice]');
+  renderBatteryTariff();
   const saved = store.get(BATTERY_KEY, {});
   for (const [k, v] of Object.entries(saved)) {
     const el = bForm.elements[k];
     if (!el || k === 'from' || k === 'to') continue;
     if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
   }
-  bForm.addEventListener('input', (e) => { if (e.target.name === 'from' || e.target.name === 'to') renderCoverage(); });
+  bForm.addEventListener('input', (e) => {
+    if (e.target.name === 'from' || e.target.name === 'to') renderCoverage();
+    if (e.target.name === 'batteryPrice') applyBatteryPrice();
+    scheduleUpdate();
+  });
   bWeekEl.addEventListener('change', () => renderBatteryWeek(chartWidth()));
 
   function batteryParams() {
@@ -573,11 +607,12 @@ function makePanel(panelEl) {
 
   function resetBattery() {
     state.battery = null;
+    clearRuns();
     delete bForm.dataset.coverageFor; // couverture recalculée quand les prix arrivent
     bResult.hidden = true;
-    bStatus.textContent = '';
+    setBStatus('');
     bWeekEl.replaceChildren();
-    panelEl.querySelector('[data-battery-sweep-chart]').replaceChildren();
+    clearSweep();
     const pts = state.points ?? [];
     if (!pts.length) return;
     const first = isoDay(new Date(pts[0].t.getTime() - 60_000));
@@ -586,30 +621,149 @@ function makePanel(panelEl) {
     bForm.elements.from.value = first; bForm.elements.to.value = last;
   }
 
-  bForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const points = selectedPoints();
-    if (points.length < 48) { bStatus.textContent = 'Choisissez au moins un jour avec des prix de marché.'; return; }
+  // ---------- Lancement et mise à jour ----------
+  // Après un premier calcul, tout changement de réglage relance le calcul de lui-même s'il est assez rapide sur cet
+  // appareil (durée estimée d'après le dernier calcul) ; sinon une barre propose de le lancer ou d'attendre.
+  const AUTO_MS = 2000;
+  const updateBar = panelEl.querySelector('[data-battery-update]');
+  const speed = {}; // durée mesurée (ms) par unité de travail, pour chaque calcul : tariff, spot, advice
+  const runKeys = {}; // réglages du dernier résultat affiché : { sim, advice }
+  let laterKey = null; // réglages pour lesquels l'utilisateur a choisi « Plus tard »
+  let running = false; let updateTimer = 0;
+  function clearRuns() {
+    delete runKeys.sim; delete runKeys.advice;
+    laterKey = null;
+    state.advice = null;
+    updateBar.hidden = true;
+    adviceEl.hidden = true;
+  }
+  const defaultSweepNote = panelEl.querySelector('[data-sweep-note]').textContent;
+  function clearSweep() {
+    panelEl.querySelector('[data-battery-sweep-chart]').replaceChildren();
+    panelEl.querySelector('[data-sweep-note]').textContent = defaultSweepNote;
+  }
+
+  /** Tout ce dont dépend le calcul demandé, ou { error } si un réglage manque. */
+  function batteryRequest() {
+    const f = bForm.elements;
     const params = batteryParams();
-    const tariff = currentTariff();
-    const btn = bForm.querySelector('[data-battery-run]');
-    btn.disabled = true;
-    bStatus.textContent = 'Calcul en cours…';
+    const { mode } = testRaw;
+    const advice = mode === 'advice';
+    const period = [f.from.value, f.to.value];
+    const { batteryPrice, ...physical } = params; // le prix de la batterie ne change pas la simulation
+    const base = JSON.stringify([physical, period]);
+    let tariff = null; let error = '';
+    if (mode === 'current') tariff = currentTariff();
+    else if (advice) {
+      tariff = toTariff({ ...testRaw, kind: 'hchp', hc: testRaw.hp });
+      if (!tariff) error = 'Indique le prix des heures pleines et les plages d\'heures creuses.';
+    } else {
+      tariff = toTariff(testRaw);
+      if (!tariff) error = 'Complète le tarif à tester : il manque un prix ou une plage.';
+    }
+    if (!(params.capacityKWh > 0 && params.powerKW > 0 && params.roundTrip > 0 && params.roundTrip <= 1)) error = 'Vérifie la capacité, la puissance et le rendement de la batterie.';
+    else if (!(params.warrantyYears >= 1 && params.warrantyYears <= 30)) error = 'La durée de garantie doit être comprise entre 1 et 30 ans.';
+    else if (!(params.socMin >= 0 && params.socMax <= 1 && params.socMax > params.socMin)) error = 'La charge maxi doit dépasser la charge mini.';
+    const keys = { spot: base, tariff: tariff && JSON.stringify([base, tariff]), advice: JSON.stringify([base, tariff, batteryPrice]) };
+    return { mode, kind: advice ? 'advice' : 'sim', params, tariff, error, keys, key: advice ? keys.advice : JSON.stringify([keys.spot, keys.tariff, mode]) };
+  }
+  /** Calculs à refaire pour cette demande : ceux dont les réglages n'ont pas changé sont repris. */
+  const todo = (req) => (req.kind === 'advice' ? ['advice']
+    : ['tariff', 'spot'].filter((k) => req.keys[k] && !(state.battery && state.battery.keys[k] === req.keys[k])));
+  /** Durée attendue de la demande (ms), Infinity si rien ne permet de l'estimer. */
+  function expectedMs(points, req) {
+    const units = workUnits(points, req);
+    if (req.kind !== 'advice') return todo(req).reduce((sum, k) => sum + (speed[k] ?? Infinity) * units, 0);
+    if (!req.params.batteryPrice) return 0; // seul le premier seuil est donné, sans simulation
+    return (speed.advice ?? (speed.tariff ?? Infinity) * 8) * units; // sinon environ 8 simulations sur la garantie
+  }
+  const workUnits = (points, { params }) => points.length * params.capacityKWh * (1 + params.powerKW) * params.warrantyYears;
+
+  function scheduleUpdate() { clearTimeout(updateTimer); updateTimer = setTimeout(checkUpdate, 500); }
+  function checkUpdate() {
+    renderUsed();
+    if (running) return; // revérifié à la fin du calcul
+    const req = batteryRequest();
+    const shown = runKeys[req.kind];
+    updateBar.hidden = true;
+    if (!shown || !state.priced || currentView !== 'batterie') return;
+    if (shown === req.key) { if (bStatus.dataset.kind === 'error') setBStatus(''); return; }
+    if (req.error) { setBStatus(req.error, 'error'); return; }
+    const points = selectedPoints();
+    const ms = expectedMs(points, req);
+    if (ms <= AUTO_MS) { runBattery(); return; }
+    if (laterKey === req.key) return;
+    const wait = Number.isFinite(ms) ? ` (environ ${fmt(Math.max(1, ms / 1000))} s)` : '';
+    updateBar.querySelector('span').textContent = `Les réglages ont changé. Relancer le calcul${wait} ?`;
+    updateBar.hidden = false;
+  }
+  updateBar.querySelector('[data-update-now]').addEventListener('click', () => runBattery());
+  updateBar.querySelector('[data-update-later]').addEventListener('click', () => { laterKey = batteryRequest().key; updateBar.hidden = true; renderUsed(); });
+  function setBStatus(text, kind = '') { bStatus.textContent = text; bStatus.dataset.kind = kind; }
+
+  /** Le prix de la batterie ne change que le temps de retour : pas de nouveau calcul. */
+  function applyBatteryPrice() {
+    if (!state.battery) return;
+    const { batteryPrice } = batteryParams();
+    state.battery.params.batteryPrice = batteryPrice;
+    for (const l of [state.battery.life, state.battery.tariffLife]) if (l) l.payback = paybackYears(l.byYear, batteryPrice);
+    renderBattery(chartWidth());
+  }
+
+  async function runBattery() {
+    if (running) return;
+    clearTimeout(updateTimer);
+    updateBar.hidden = true;
+    const req = batteryRequest();
+    if (req.error) { setBStatus(req.error, 'error'); return; }
+    const points = selectedPoints();
+    if (points.length < 48) { setBStatus('Choisis au moins un jour avec des prix de marché.', 'error'); return; }
+    const source = state.points;
+    const { params, tariff, mode } = req;
+    running = true;
+    bRunBtn.disabled = true;
+    setBStatus('Calcul en cours…');
     try {
       const pts = attachTariff(points, tariff).map(({ t, v, p, tp }) => ({ t, v, p, tp }));
-      const runs = tariff ? 2 : 1;
-      const progress = (k) => (p) => { bStatus.textContent = `Calcul en cours… ${fmt(((k + p) / runs) * 100)} %`; };
-      const life = await runInWorker({ kind: 'run', points: pts, params }, progress(0));
-      const tariffLife = tariff ? await runInWorker({ kind: 'run', points: pts, params: { ...params, pricing: 'tariff' } }, progress(1)) : null;
-      state.battery = { life, tariffLife, tariff, params, points: pts };
-      bStatus.textContent = `Simulation terminée sur ${life.first.summary.days} jours${tariff ? ', au prix spot et à ton tarif' : ''}.`;
-      bWeekEl.replaceChildren();
-      panelEl.querySelector('[data-battery-sweep-chart]').replaceChildren();
-      renderBattery(chartWidth());
+      const jobsTodo = todo(req);
+      const results = {};
+      for (const [k, name] of jobsTodo.entries()) {
+        const started = performance.now();
+        results[name] = await runInWorker({
+          kind: name === 'advice' ? 'advice' : 'run', points: pts, tariff,
+          params: name === 'spot' ? params : { ...params, pricing: 'tariff' },
+        }, (p) => { if (state.points === source) setBStatus(`Calcul en cours… ${fmt(((k + p) / jobsTodo.length) * 100)} %`); });
+        if (name !== 'advice' || params.batteryPrice) speed[name] = (performance.now() - started) / workUnits(points, req);
+      }
+      if (state.points !== source) return; // d'autres mesures ont été chargées entre-temps
+      runKeys[req.kind] = req.key;
+      const days = periodCoverage(points).days;
+      if (req.kind === 'advice') {
+        state.advice = { ...results.advice, params, days, points: pts };
+        renderAdvice();
+        setBStatus(`Recherche terminée sur ${days} jours.`);
+      } else {
+        const life = results.spot ?? state.battery.life;
+        const tariffLife = tariff ? results.tariff ?? state.battery.tariffLife : null;
+        for (const l of [life, tariffLife]) if (l) l.payback = paybackYears(l.byYear, params.batteryPrice);
+        const tariffName = mode === 'other' ? 'tarif testé' : 'ton tarif';
+        const samePeriod = state.battery?.points.length === pts.length && +state.battery.points[0].t === +pts[0].t;
+        state.battery = { life, tariffLife, tariff, tariffName, mode, params, points: pts, keys: req.keys };
+        setBStatus(`Simulation terminée sur ${days} jours${tariff ? `, au ${mode === 'other' ? 'tarif testé' : 'tarif actuel'} et au prix spot` : ', au prix spot'}.`);
+        if (!samePeriod) bWeekEl.replaceChildren();
+        clearSweep();
+        renderBattery(chartWidth());
+      }
     } catch (err) {
-      bStatus.textContent = `Erreur de calcul : ${err.message}`;
-    } finally { btn.disabled = false; }
-  });
+      if (state.points === source) setBStatus(`Erreur de calcul : ${err.message}`, 'error');
+    } finally {
+      running = false;
+      bRunBtn.disabled = false;
+      renderBatteryTariff();
+      if (state.points === source && runKeys[req.kind] === req.key) checkUpdate(); // réglages changés pendant le calcul
+    }
+  }
+  bForm.addEventListener('submit', (e) => { e.preventDefault(); runBattery(); });
 
   sweepBtn.addEventListener('click', async () => {
     if (!state.battery) return;
@@ -620,7 +774,7 @@ function makePanel(panelEl) {
     try {
       const sweep = await runInWorker({ kind: 'sweep', points, params, capacities: [2, 4, 6, 8, 10, 12, 15], powerRatio: params.powerKW / params.capacityKWh },
         (p) => { note.textContent = `Calcul en cours… ${fmt(p * 100)} %`; });
-      note.textContent = `Économie la 1re année selon la capacité (puissance = ${fmt(params.powerKW / params.capacityKWh, 2)} × capacité), ${params.pricing === 'tariff' ? 'à ton tarif' : 'au prix spot'}. Pointillés : capacité simulée.`;
+      note.textContent = `Économie la 1re année selon la capacité (puissance = ${fmt(params.powerKW / params.capacityKWh, 2)} × capacité), ${params.pricing === 'tariff' ? 'au tarif simulé' : 'au prix spot'}. Pointillés : capacité simulée.`;
       panelEl.querySelector('[data-battery-sweep-chart]').replaceChildren(sweepChart(sweep, { width: pairWidth(chartWidth()), current: params.capacityKWh }));
     } catch (err) { note.textContent = `Erreur de calcul : ${err.message}`; } finally { sweepBtn.disabled = false; }
   });
@@ -640,29 +794,30 @@ function makePanel(panelEl) {
   function renderBattery(width) {
     batteryEl.hidden = !state.priced;
     if (!state.battery) return;
-    bResult.hidden = false;
-    const { life, tariffLife, tariff, params } = state.battery;
+    bResult.hidden = testRaw.mode === 'advice';
+    const { life, tariffLife, tariff, tariffName, params } = state.battery;
+    renderUsed();
     bViewWrap.hidden = !tariffLife;
     const shown = shownLife();
     const onTariff = shown === tariffLife;
     const s = shown.first.summary;
     const years = shown.byYear.length;
-    const how = tariffLife ? (onTariff ? ' · ton tarif' : ' · prix spot') : '';
+    const how = tariffLife ? (onTariff ? ` · ${tariffName}` : ' · prix spot') : '';
     renderTiles(panelEl.querySelector('[data-battery-kpis]'), [
-      [`Économie la 1re année${how}`, `≈ ${fmt(s.savingsPerYear)} €/an`, `${fmt(s.savings, 2)} € sur ${s.days} jours (${fmt(s.savingsShare * 100, 1)} % du coût ${onTariff ? 'à ton tarif' : 'spot'})`],
+      [`Économie la 1re année${how}`, `≈ ${fmt(s.savingsPerYear)} €/an`, `${fmt(s.savings, 2)} € sur ${s.days} jours (${fmt(s.savingsShare * 100, 1)} % du coût ${onTariff ? 'à ce tarif' : 'spot'})`],
       [`Économie sur ${years} ans${how}`, `≈ ${fmt(shown.total)} €`, 'capacité et rendement dégradés selon la garantie'],
       ['Temps de retour', shown.payback != null ? `${fmt(shown.payback, 1)} ans` : params.batteryPrice ? 'non atteint' : '—',
         shown.payback != null ? `pour ${fmt(params.batteryPrice)} € de batterie` : params.batteryPrice ? `sur les ${years} ans de garantie` : 'saisir le prix de la batterie'],
       ['Cycles', fmt(s.cycles, 0), `${fmt(s.cyclesPerDay, 2)} par jour${s.cycleCapPerDay ? ` · garantie : ${fmt(s.cycleCapPerDay, 2)} max` : ''}`],
     ]);
     const sign = (v) => (v >= 0 ? '+ ' : '− ');
-    const cols = tariffLife ? [life, tariffLife] : [life];
+    const cols = tariffLife ? [tariffLife, life] : [life];
     const row = (label, f, strong = false) => {
       const cells = cols.map((l) => `<td>${strong ? `<strong>${f(l)}</strong>` : f(l)}</td>`).join('');
       return `<tr><td>${strong ? `<strong>${label}</strong>` : label}</td>${cells}</tr>`;
     };
     const S = (l) => l.first.summary;
-    const head = tariffLife ? '<tr><th></th><th>Prix spot</th><th>Ton tarif</th></tr>' : '';
+    const head = tariffLife ? `<tr><th></th><th>${tariffName[0].toUpperCase()}${tariffName.slice(1)}</th><th>Prix spot</th></tr>` : '';
     panelEl.querySelector('[data-battery-bilan]').innerHTML = `<table>${head}
       ${row('Coût sans batterie', (l) => `${fmt(S(l).baseCost, 2)} €`)}
       ${row("Gain d'arbitrage (pertes comprises)", (l) => `− ${fmt(S(l).savings - S(l).stockAdjustment, 2)} €`)}
@@ -675,12 +830,95 @@ function makePanel(panelEl) {
       ${tariffLife ? row('Cycles par jour', (l) => fmt(S(l).cyclesPerDay, 2)) : ''}
       ${row('Énergie chargée · restituée · pertes', (l) => `${fmt(S(l).chargedKWh)} · ${fmt(S(l).dischargedKWh)} · ${fmt(S(l).lossesKWh)} kWh`)}
     </table><p>L'énergie présente au départ n'est pas gratuite : la différence de stock entre le début et la fin est valorisée au prix moyen de la période.${tariffLife
-      ? ` Prix spot : prix day-ahead${params.gridFeeEurPerKWh ? ` + ${fmt(params.gridFeeEurPerKWh, 4)} €/kWh de réseau et taxes` : ' seul (réseau et taxes à 0 dans les paramètres)'}. Ton tarif : ${tariffLabel(tariff)}, TTC. Chaque colonne a sa propre stratégie, optimisée sur ses prix${params.allowExport ? ' ; la réinjection est payée au prix de chaque colonne (spot, ou ton tarif du créneau)' : ''}.` : ''}</p>`;
+      ? ` Prix spot : prix day-ahead${params.gridFeeEurPerKWh ? ` + ${fmt(params.gridFeeEurPerKWh, 4)} €/kWh de réseau et taxes` : ' seul (réseau et taxes à 0 dans les paramètres)'}. ${tariffName[0].toUpperCase()}${tariffName.slice(1)} : ${tariffLabel(tariff)}, TTC. Chaque colonne a sa propre stratégie, optimisée sur ses prix${params.allowExport ? ' ; la réinjection est payée au prix de chaque colonne (spot, ou tarif du créneau)' : ''}.` : ''}</p>`;
     const strat = panelEl.querySelector('[data-battery-strategy]');
     strat.replaceChildren(...explainStrategy(shown.first).map((t) => { const p = document.createElement('p'); p.textContent = t; return p; }));
+    renderBatteryVs();
     renderBatteryWeek(width);
     panelEl.querySelector('[data-battery-profile]').replaceChildren(batteryProfileChart(shown.first.profile, { width: pairWidth(width) }));
     panelEl.querySelector('[data-battery-life]').replaceChildren(lifetimeChart(shown.byYear, { width: pairWidth(width), price: params.batteryPrice }));
+  }
+
+  /** Rappel des réglages du résultat affiché, et s'il n'est plus à jour. */
+  function renderUsed() {
+    const b = state.battery;
+    if (!b) return;
+    const el = panelEl.querySelector('[data-battery-used]');
+    const strong = document.createElement('strong');
+    strong.textContent = !b.tariff ? 'prix spot seulement' : b.mode === 'other' ? 'tarif testé' : 'ton tarif actuel';
+    el.replaceChildren('Calculé avec : ', strong, `${b.tariff ? `, ${tariffLabel(b.tariff)}` : ''} ; batterie de ${b.params.capacityKWh.toLocaleString('fr-FR')} kWh.`);
+    const stale = testRaw.mode !== 'advice' && runKeys.sim !== batteryRequest().key;
+    el.classList.toggle('stale', stale);
+    if (stale) el.append(' Les réglages ont changé depuis.');
+  }
+
+  /** Facture d'aujourd'hui (tarif actuel, sans batterie) face au tarif testé, sans puis avec la batterie. */
+  function renderBatteryVs() {
+    const el = panelEl.querySelector('[data-battery-vs]');
+    const b = state.battery;
+    const now = currentTariff();
+    el.hidden = !(b?.mode === 'other' && b.tariffLife && now);
+    if (el.hidden) return;
+    const s = b.tariffLife.first.summary;
+    const year = (v) => (v / s.days) * 365;
+    const today = year(summarizeTariff(attachTariff(b.points, now), now)?.cost ?? 0);
+    const without = year(s.baseCost); const withB = without - s.savingsPerYear;
+    const gap = (v) => (Math.abs(v - today) < 0.5 ? 'identique' : `${v < today ? '−' : '+'} ${fmt(Math.abs(v - today))} €`);
+    el.innerHTML = `<h3>Par rapport à ta facture actuelle</h3><table>
+      <tr><th>Par an, hors abonnement</th><th>Facture</th><th>Écart</th></tr>
+      <tr><td>Tarif actuel, sans batterie</td><td>${fmt(today)} €</td><td></td></tr>
+      <tr><td>Tarif testé, sans batterie</td><td>${fmt(without)} €</td><td>${gap(without)}</td></tr>
+      <tr><td><strong>Tarif testé, avec batterie</strong></td><td>${fmt(withB)} €</td><td>${gap(withB)}</td></tr>
+    </table><p>Le prix d'achat de la batterie n'est pas compté ici.</p>`;
+  }
+
+  /** Mode conseil : prix maximal des heures creuses pour gagner quelque chose, puis pour rembourser la batterie. */
+  function renderAdvice() {
+    const a = state.advice;
+    if (!a) return;
+    const years = Math.round(a.params.warrantyYears);
+    const price = a.params.batteryPrice;
+    const card = (title, hc, text) => {
+      const div = document.createElement('div');
+      div.className = 'advice-card';
+      div.innerHTML = '<h3></h3><p class="big"></p><p></p>';
+      div.children[0].textContent = title;
+      if (hc == null) div.children[1].remove();
+      else div.children[1].textContent = `Heures creuses à ${euroKWh(hc)}/kWh au plus`;
+      div.lastElementChild.textContent = (hc == null ? '' : `Soit au moins ${euroKWh(a.hp - hc)} d'écart avec les heures pleines (${euroKWh(a.hp)}). `) + text;
+      if (hc != null) {
+        const btn = document.createElement('button');
+        btn.type = 'button'; btn.className = 'small'; btn.textContent = 'Simuler ce tarif';
+        btn.addEventListener('click', async () => {
+          if (running) return;
+          saveTest({ kind: 'hchp', hp: fmt(a.hp, 4), hc: fmt(hc, 4), ranges: formatRanges(a.ranges) });
+          testForm.set(testRaw);
+          setMode('other');
+          bViewEl.value = 'tariff';
+          await runBattery();
+          bResult.scrollIntoView({ block: 'start' });
+        });
+        div.append(btn);
+      }
+      return div;
+    };
+    const cards = [card('Pour que la batterie commence à rapporter', a.gainHc,
+      `En dessous, chaque kWh déplacé rapporte plus que les pertes (rendement ${fmt(a.params.roundTrip * 100)} %). Au-dessus, la batterie ne sert à rien.`)];
+    if (!price) cards.push(card(`Pour rembourser la batterie en ${years} ans`, null, 'Indique le prix de la batterie installée, dans les réglages ci-dessus, pour connaître le tarif qui la rembourse avant la fin de la garantie.'));
+    else if (!a.payback.reachable) cards.push(card(`Pour rembourser la batterie en ${years} ans`, null,
+      `Impossible avec des heures pleines à ${euroKWh(a.hp)} : même avec des heures creuses gratuites, la batterie rapporterait environ ${fmt(a.payback.total)} € en ${years} ans, pour un prix de ${fmt(price)} €. Il faudrait une batterie moins chère, ou des heures pleines plus chères.`));
+    else cards.push(card(`Pour rembourser la batterie en ${years} ans`, a.payback.hc,
+      `La batterie rapporte alors environ ${fmt(a.payback.savingsPerYear)} € la première année et ${fmt(a.payback.total)} € en ${years} ans, pour un prix de ${fmt(price)} €.`));
+    const grid = document.createElement('div');
+    grid.className = 'advice-grid';
+    grid.append(...cards);
+    const now = currentTariff();
+    const note = document.createElement('p');
+    note.className = 'market-note';
+    const nowText = !now ? '' : now.kind === 'base' ? 'Ton tarif actuel a un prix unique : une batterie n\'y rapporte rien. '
+      : `Ton tarif actuel a ${euroKWh(Math.abs(now.hp - now.hc))} d'écart : ${now.hc < now.hp * a.params.roundTrip ? 'c\'est assez pour que la batterie commence à rapporter' : 'pas assez pour que la batterie rapporte'}. `;
+    note.textContent = `${nowText}Calcul sur ${a.days} jours de ta consommation${a.days < 360 ? ', étendus à une année' : ''}, avec ${fmt(hcMinutesPerDay(a.ranges) / 60, 1)} h d'heures creuses par jour. Compare aussi la facture totale : un tarif favorable à la batterie peut coûter plus cher sur le reste, ou sur l'abonnement.`;
+    adviceEl.replaceChildren(grid, note);
   }
 
   /** Chronologie conso × prix ; au-delà de 8 jours, une semaine à la fois (sélecteur). */
@@ -706,7 +944,7 @@ function makePanel(panelEl) {
   function renderOffer(m, t) {
     const c = t && compareOffer(m, t.avgPrice);
     if (!c) {
-      offerResultEl.innerHTML = '<p>Choisis ton option et saisis le prix du kWh indiqué sur ta facture (et tes plages d\'heures creuses) pour valoriser ta consommation à ton tarif et la comparer au prix de gros.</p>';
+      offerResultEl.innerHTML = '<p>Saisis « Mon tarif », en haut de cet onglet, pour valoriser ta consommation à ton tarif et la comparer au prix de gros.</p>';
       return;
     }
     const hchp = t.kind === 'hchp';
@@ -975,14 +1213,16 @@ function makePanel(panelEl) {
       if (state.compare) panel.render();
     },
     syncThreshold(value) { setThreshold(value); if (state.tension) renderTension(chartWidth()); },
-    syncTariff(raw) {
-      fillTariff(raw);
-      renderBatteryTariffNote();
+    /** Le tarif actuel a changé : prix, simulation de batterie. */
+    syncTariff() {
+      renderBatteryTariff();
+      scheduleUpdate();
       if (!state.priced) return;
       const m = summarizeMarket(state.priced);
       const t = tariffSummary();
       renderOffer(m, t);
       renderKpis(kpisEl, priceKpisEl, summarize(state.points), m, t);
+      renderBatteryVs();
     },
     /** `kind` = origine des mesures : 'api' ou 'file'. */
     setPoints(points, { kind, demo = false, label = 'A' }) {

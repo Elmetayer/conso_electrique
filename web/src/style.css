@@ -147,8 +147,6 @@ details.block:not([open]) { padding-bottom: 0.2rem; }
 .market-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
 label.inline { flex-direction: row; align-items: center; gap: 0.5rem; font-weight: 400; font-size: 0.85rem; color: var(--muted); }
 label.inline select { width: auto; }
-.offer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 1rem; align-items: start; }
-@media (max-width: 640px) { .offer { grid-template-columns: 1fr; } }
 .offer-result table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .offer-result td { padding: 0.35rem 0; border-top: 1px solid var(--line); }
 .offer-result tr:first-child td { border-top: none; }
@@ -329,4 +327,46 @@ section.block { margin: 0; }
 /* viewport-fit=cover : l'encoche d'un iPhone à l'horizontale ne doit rien couvrir */
 @supports (padding: max(0px)) {
   body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+}
+
+/* ---------- Tarif : saisie, journée dessinée, choix et mise à jour de la simulation ---------- */
+.tariff-box { border: 1px solid var(--line); border-radius: 10px; padding: 0.9rem; margin: 0 0 1rem; }
+.battery .tariff-box { margin-top: 0.8rem; }
+.tariff-box h3 { margin: 0 0 0.3rem; font-size: 1rem; }
+.tariff-box .actions { margin-top: 0.6rem; }
+.tariff-box .actions:not(:has(button:not([hidden]))) { display: none; }
+.tariff-box .tariff-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem 1rem; margin-top: 0.8rem; align-items: end; }
+.hc-ranges { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; }
+.hc-title { font-size: 0.9rem; font-weight: 500; }
+.hc-rows { display: flex; flex-wrap: wrap; gap: 0.5rem 1.6rem; }
+.hc-row { display: flex; align-items: center; gap: 0.45rem; font-size: 0.9rem; }
+.hc-row input[type=time] { width: 8rem !important; min-width: 0; flex: 0 1 auto; }
+[data-battery-result] { scroll-margin-top: 7rem; }
+.hc-ranges [data-strip] { width: 100%; }
+.hc-strip { margin-top: 0.4rem; max-width: 40rem; }
+.hc-strip .bar { position: relative; height: 0.9rem; border-radius: 4px; background: var(--line); overflow: hidden; }
+.hc-strip .bar i { position: absolute; top: 0; bottom: 0; background: #3b82f6; }
+.hc-strip .ticks { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--muted); }
+.hc-strip small { display: block; font-size: 0.78rem; color: var(--muted); }
+.used.stale { border-color: var(--accent); }
+.battery .used { margin-bottom: 0.9rem; }
+[data-battery-vs] h3 { margin: 1rem 0 0.4rem; font-size: 0.95rem; }
+.advice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.9rem; margin-bottom: 0.7rem; }
+.advice-card { border: 1px solid var(--line); border-radius: 10px; padding: 0.9rem; }
+.advice-card h3 { margin: 0 0 0.4rem; font-size: 0.95rem; }
+.advice-card p { margin: 0 0 0.6rem; font-size: 0.88rem; }
+.advice-card .big { font-size: 1.1rem; font-weight: 650; }
+.update-bar { position: sticky; bottom: 0.75rem; z-index: 8; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; margin-top: 1rem; padding: 0.7rem 0.9rem; background: var(--surface); border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 2px 14px rgb(0 0 0 / 0.15); font-size: 0.9rem; }
+@media (max-width: 640px) {
+  .tariff-box .tariff-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tariff-form [data-f=kind] { grid-column: 1 / -1; }
+  .advice-grid { grid-template-columns: minmax(0, 1fr); }
+  .hc-rows { width: 100%; }
+  .hc-row { width: 100%; gap: 0.35rem; }
+  .hc-row input[type=time] { padding-left: 0.4rem !important; padding-right: 0.3rem !important; }
+  .hc-row input::-webkit-calendar-picker-indicator { margin-left: 0; }
+  .hc-row button { flex: none; padding: 0.3rem 0.6rem; }
+  .seg.bmode { display: flex; }
+  .seg.bmode label { flex: 1 1 auto; justify-content: center; text-align: center; padding: 0.45rem 0.4rem; }
+  .update-bar { bottom: calc(4.4rem + env(safe-area-inset-bottom)); }
 }

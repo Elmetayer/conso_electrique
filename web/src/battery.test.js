@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseTimestamp } from './data.js';
-import { agedParams, coverageFlows, cyclesCapPerDay, explainStrategy, mainWindows, paybackYears, periodCoverage, planningEpochs, pointsBetween, simulateBattery, simulateLifetime } from './battery.js';
+import { attachTariff } from './tariff.js';
+import { adviseTariff, agedParams, coverageFlows, cyclesCapPerDay, explainStrategy, mainWindows, paybackYears, periodCoverage, planningEpochs, pointsBetween, simulateBattery, simulateLifetime } from './battery.js';
 
 const T = (s) => parseTimestamp(s);
 // Une journée au pas de 30 min : 1 kW de conso constante ; prix 0 €/MWh de 0 h à 6 h, 200 €/MWh de 18 h à 22 h, 100 sinon
@@ -250,5 +251,35 @@ describe('simulateBattery : valorisation au tarif de l’utilisateur', () => {
     const r = simulateBattery(withTariff(day('2026-11-19', { loadFn: () => 0 })), { ...ideal, pricing: 'tariff', allowExport: true });
     expect(r.summary.exportedKWh).toBeCloseTo(1, 6);
     expect(r.summary.savings).toBeCloseTo(0.1, 6);
+  });
+});
+
+describe('adviseTariff : tarif minimum', () => {
+  const pts = ['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19'].flatMap((d) => day(d));
+  const tariff = { hp: 0.25, ranges: [[1320, 360]] };
+  const total = (hc, params) => simulateLifetime(attachTariff(pts, { kind: 'hchp', hc, ...tariff }), { ...params, pricing: 'tariff' });
+
+  it('la batterie commence à rapporter juste sous HP × rendement', () => {
+    const P = { ...ideal, roundTrip: 0.9 };
+    const { gainHc, payback } = adviseTariff(pts, P, tariff);
+    expect(gainHc).toBeCloseTo(0.2249, 6); // 0,25 × 0,9 = 0,225, gain nul au seuil
+    expect(payback).toBeNull();
+    expect(total(gainHc, P).first.summary.chargedKWh).toBeGreaterThan(0);
+    expect(total(0.2251, P).first.summary.chargedKWh).toBe(0);
+  });
+
+  it('remboursement : le prix trouvé rembourse, un prix un peu plus haut ne rembourse plus', () => {
+    const P = { ...ideal, roundTrip: 0.9, efficiencyRetention: 0.9, capacityRetention: 0.9, batteryPrice: 300 };
+    const { payback } = adviseTariff(pts, P, tariff);
+    expect(payback.reachable).toBe(true);
+    expect(payback.total).toBeGreaterThanOrEqual(300);
+    expect(total(payback.hc, P).total).toBeCloseTo(payback.total, 6);
+    expect(total(payback.hc + 0.0005, P).total).toBeLessThan(300);
+  });
+
+  it('batterie trop chère : impossible même avec des heures creuses gratuites', () => {
+    const { payback } = adviseTariff(pts, { ...ideal, batteryPrice: 5000 }, tariff);
+    expect(payback.reachable).toBe(false);
+    expect(payback.total).toBeCloseTo(0.25 * 365 * 10, 0);
   });
 });
