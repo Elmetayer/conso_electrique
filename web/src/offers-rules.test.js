@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DYNAMIC_LIST, SOBRY, blankDynamic, rulesOffers, sobryTariff, splitDynamics, tempoTariff } from './offers-rules.js';
+import { blankDynamic, rulesOffers, tempoTariff } from './offers-rules.js';
 import { rankOffers, yearlyUse } from './offers.js';
 import { attachTariff, normalizeTariff } from './tariff.js';
 
@@ -28,12 +28,6 @@ describe('Tempo', () => {
 });
 
 describe('fournisseurs dynamiques du Médiateur', () => {
-  it('sépare les prix repris ici de ceux à saisir, y compris pour un nouveau venu', () => {
-    const split = (names) => splitDynamics({ fournisseurs: names.map((nom) => ({ nom })) });
-    expect(split(['FRANK', 'SOBRY', 'NOUVEAU']).manual.map((f) => f.nom)).toEqual(['FRANK', 'NOUVEAU']);
-    expect(split(['Sobry Énergie']).manual).toEqual([]);
-    expect(splitDynamics(DYNAMIC_LIST).priced).toHaveLength(1);
-  });
   it('le tarif à compléter est refusé tant que la part fixe manque', () => {
     const t = blankDynamic('FRANK');
     expect(normalizeTariff(t)).toBeNull();
@@ -41,35 +35,19 @@ describe('fournisseurs dynamiques du Médiateur', () => {
   });
 });
 
-describe('prix dynamique (Sobry)', () => {
-  const [soflex, standard] = SOBRY.plans;
-  it('ajoute TVA, acheminement, taxes et marge au prix spot', () => {
-    const p = attachTariff(points, normalizeTariff(sobryTariff(soflex, NIGHT)));
-    expect(at(p, '2026-01-06T12:00')).toBeCloseTo(0.12 + 0.09264 + 0.036744 + 0.024 + 0.012, 6);
-    expect(at(p, '2026-01-06T03:00')).toBeCloseTo(0.12 + 0.04908 + 0.036744 + 0.024 + 0.012, 6);
-    const july = points.map((x) => ({ ...x, t: new Date(x.t.getTime() + 181 * 86_400_000) }));
-    expect(attachTariff(july, normalizeTariff(sobryTariff(standard, NIGHT)))[24].tp).toBeCloseTo(0.12 + 0.02052 + 0.036744 + 0.024, 6);
-  });
-  it('plafonne SoFlex, pas Standard', () => {
-    const peak = points.map((x) => ({ ...x, p: 4000 }));
-    expect(attachTariff(peak, normalizeTariff(sobryTariff(soflex, NIGHT)))[24].tp).toBeCloseTo(0.84 + 0.036, 6);
-    expect(attachTariff(peak, normalizeTariff(sobryTariff(standard, NIGHT)))[24].tp).toBeGreaterThan(4.8);
-  });
-});
-
 describe('classement', () => {
   const names = (o) => o.map((x) => x.o);
   it('mêle les offres à règles aux autres', () => {
-    const extra = rulesOffers(data, tempo, { kva: 6, ranges: NIGHT, points });
-    expect(names(extra)).toEqual(['TEMPO', 'SOFLEX', 'STANDARD']);
+    const extra = rulesOffers(data, tempo, { kva: 6, points });
+    expect(names(extra)).toEqual(['TEMPO']);
     const { offers } = rankOffers(data, { kva: 6, use: yearlyUse(points, NIGHT), extra });
-    expect(offers).toHaveLength(4);
+    expect(offers).toHaveLength(2);
     const t = offers.find((o) => o.o === 'TEMPO');
     expect(t.bill.total).toBeCloseTo(24 * 365 * t.avg + 12 * 15.8);
     expect(t.gap).toBeCloseTo(t.bill.total - (24 * 365 * 0.2 + 180)); // face au réglementé heures creuses
     expect(names(rankOffers(data, { kva: 6, use: yearlyUse(points, NIGHT), extra, option: 'rules' }).offers)).not.toContain('B');
   });
-  it('omet le dynamique sans prix spot, et Tempo sans calendrier', () => {
-    expect(rulesOffers(data, null, { kva: 6, ranges: NIGHT, points: points.map((x) => ({ ...x, p: null })) })).toEqual([]);
+  it('omet Tempo sans calendrier', () => {
+    expect(rulesOffers(data, null, { kva: 6, points })).toEqual([]);
   });
 });
