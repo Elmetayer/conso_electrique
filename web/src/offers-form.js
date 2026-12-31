@@ -21,7 +21,7 @@ const HTML = `
     </table></div>
     <button type="button" class="ghost small" data-more></button>
     <details data-others hidden><summary></summary><p class="market-note"></p></details>
-    <p class="market-note" data-source></p>
+    <p class="market-note">Source : <a href="https://comparateur-offres.energie-info.fr" rel="noopener">comparateur d'offres du Médiateur national de l'énergie</a> (energie-info.fr), relevé du <span data-date></span>, <a href="https://www.data.gouv.fr/datasets/6b01ea35f8ef12cde1145907" rel="noopener">publié par Boncourant</a> (<a href="https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf" rel="noopener">Licence Ouverte 2.0</a>). Tarif réglementé : <a href="https://www.data.gouv.fr/datasets/historique-des-tarifs-reglementes-de-vente-delectricite-pour-les-consommateurs-residentiels" rel="noopener">Commission de régulation de l'énergie (CRE)</a>. Liste non exhaustive. Le relevé ne dit pas si un prix est fixe ou révisable : vérifie-le, avec le prix, chez le fournisseur avant de souscrire.</p>
   </div>`;
 const SHORT = 8;
 const fmt = (n, d = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -70,7 +70,7 @@ export function mountOffers(el, { getPoints, getRanges, kva, onKva, onTest }) {
     $('others').firstElementChild.textContent = `${others.length} offres non comparées (Tempo, week-end, saisons…)`;
     $('others').lastElementChild.textContent = `Le relevé n'en donne pas le prix, souvent parce qu'il change selon le jour ou la saison : ${others.map((o) => `${o.f} ${o.o}`).join(' ; ')}.`;
     const [y, m, d] = data.releve.split('-');
-    $('source').textContent = `Source : comparateur d'offres du Médiateur national de l'énergie (energie-info.fr), relevé du ${d}/${m}/${y}, publié par Boncourant (Licence Ouverte 2.0). Liste non exhaustive. Le relevé ne dit pas si un prix est fixe ou révisable : vérifie-le, avec le prix, chez le fournisseur avant de souscrire.`;
+    $('date').textContent = `${d}/${m}/${y}`;
   }
 
   $('load').addEventListener('click', async () => {
