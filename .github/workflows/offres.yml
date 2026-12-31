@@ -1,0 +1,47 @@
+name: Relevé des offres d'électricité
+
+# Copie chaque semaine le dernier relevé des offres pour les particuliers (comparateur du Médiateur
+# national de l'énergie, publié par Boncourant sous Licence Ouverte 2.0) dans offres/particuliers.json
+# de la branche « donnees », que l'application lit directement. Aucun secret nécessaire.
+
+on:
+  schedule:
+    - cron: '41 5 * * 1' # le lundi matin : le relevé source date de la fin de semaine
+  push:
+    branches: [master]
+    paths: [server/offres_archive.py, .github/workflows/offres.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Même file que l'archive Ecowatt : les deux écrivent dans la branche « donnees »
+concurrency:
+  group: ecowatt-archive
+  cancel-in-progress: false
+
+jobs:
+  releve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Préparer la branche donnees
+        run: |
+          git fetch --depth=1 origin donnees
+          git worktree add -B donnees data origin/donnees
+      - name: Récupérer le dernier relevé
+        run: python server/offres_archive.py --out data/offres/particuliers.json
+      - name: Publier dans la branche donnees
+        working-directory: data
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Aucun changement"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Offres d'électricité : relevé copié le $(date -u +%Y-%m-%d)"
+          git push origin donnees

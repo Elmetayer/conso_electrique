@@ -1,0 +1,97 @@
+// Bloc « Offres du marché » de l'onglet Prix : offres classées par facture annuelle, chargées à la demande.
+import { fetchOffers, offerCondition, offerPowers, rankOffers, yearlyUse } from './offers.js';
+
+const HTML = `
+  <h3>Offres du marché</h3>
+  <p class="market-note">Combien paierais-tu par an avec les offres vendues aujourd'hui, abonnement et taxes compris, pour la même consommation ? Options base et heures creuses / heures pleines. <a href="docs.html#offres">Comment est-ce calculé ?</a></p>
+  <button type="button" class="ghost small" data-load>Afficher les offres</button>
+  <p class="market-note" data-status role="status"></p>
+  <div data-body hidden>
+    <div class="inline-controls">
+      <label class="inline">Puissance souscrite <select data-kva></select></label>
+      <label class="inline">Option <select data-option>
+        <option value="all">toutes</option><option value="base">base</option><option value="hchp">heures creuses</option>
+      </select></label>
+      <label class="inline"><input type="checkbox" data-special /> Offres à conditions (véhicule électrique, solaire, week-end)</label>
+    </div>
+    <p class="market-note" data-note></p>
+    <div class="table-wrap offers-table"><table>
+      <thead><tr><th>Offre</th><th class="num">Facture par an</th><th class="num" title="Écart avec le tarif réglementé, même option">Écart au réglementé</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <button type="button" class="ghost small" data-more></button>
+    <details data-others hidden><summary></summary><p class="market-note"></p></details>
+    <p class="market-note" data-source></p>
+  </div>`;
+const SHORT = 8;
+const fmt = (n, d = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
+const node = (tag, text, className = '') => { const e = document.createElement(tag); e.textContent = text; e.className = className; return e; };
+
+/**
+ * `getPoints()` : mesures affichées ; `getRanges()` : { ranges, own } heures creuses du compteur (own : saisies
+ * par l'utilisateur) ; `kva` / `onKva` : puissance retenue ; `onTest(offre, ranges)` : simuler avec la batterie.
+ */
+export function mountOffers(el, { getPoints, getRanges, kva, onKva, onTest }) {
+  el.innerHTML = HTML;
+  const $ = (name) => el.querySelector(`[data-${name}]`);
+  let data = null; let all = false;
+
+  function row(o, ranges) {
+    const tr = document.createElement('tr');
+    const name = node('td', '');
+    name.append(node('strong', o.f), document.createElement('br'),
+      node('small', [o.o, o.opt === 'base' ? 'base' : 'HC/HP', o.type, o.vert ? 'offre verte' : '', offerCondition(o)].filter(Boolean).join(' · ')));
+    const gap = o.gap == null ? '–' : Math.abs(o.gap) < 0.5 ? 'identique' : `${o.gap < 0 ? '−' : '+'} ${fmt(Math.abs(o.gap))} €`;
+    name.append(document.createElement('br'), node('small', `${o.opt === 'base' ? `${fmt(o.base, 4)} €/kWh` : `HP ${fmt(o.hp, 4)} €, HC ${fmt(o.hc, 4)} €`} ; ${fmt(o.abo, 2)} €/mois`, 'muted'));
+    const btn = node('button', 'Simuler', 'ghost small');
+    btn.type = 'button';
+    btn.title = 'Simuler une batterie avec cette offre';
+    btn.setAttribute('aria-label', `Simuler une batterie avec ${o.f}, ${o.o}`);
+    btn.addEventListener('click', () => onTest(o, ranges));
+    name.append(document.createElement('br'), btn);
+    tr.append(name, node('td', `${fmt(o.bill.total)} €`, 'num'), node('td', gap, 'num'));
+    return tr;
+  }
+
+  function render() {
+    const points = getPoints();
+    if (!data || !points?.length) return;
+    const { ranges, own } = getRanges();
+    const use = yearlyUse(points, ranges);
+    if (!use) return;
+    const { offers } = rankOffers(data, { kva: Number($('kva').value), use, option: $('option').value, special: $('special').checked });
+    el.querySelector('tbody').replaceChildren(...(all ? offers : offers.slice(0, SHORT)).map((o) => row(o, ranges)));
+    $('more').hidden = offers.length <= SHORT;
+    $('more').textContent = all ? 'Réduire la liste' : `Voir les ${offers.length} offres`;
+    $('note').textContent = `Sur ${fmt(use.kwh)} kWh par an, dont ${fmt(use.hcShare * 100)} % en heures creuses${own ? '' : ' (22 h – 6 h par défaut : indique les tiennes dans « Mon tarif », option heures creuses)'}.`
+      + (use.days < 360 ? ` Estimation étendue à une année à partir de ${fmt(use.days)} jours : une période d'hiver ou d'été la fausse nettement si tu te chauffes à l'électricité.` : '');
+    const others = data.autres ?? [];
+    $('others').hidden = !others.length;
+    $('others').firstElementChild.textContent = `${others.length} offres non comparées (Tempo, week-end, saisons…)`;
+    $('others').lastElementChild.textContent = `Le relevé n'en donne pas le prix, souvent parce qu'il change selon le jour ou la saison : ${others.map((o) => `${o.f} ${o.o}`).join(' ; ')}.`;
+    const [y, m, d] = data.releve.split('-');
+    $('source').textContent = `Source : comparateur d'offres du Médiateur national de l'énergie (energie-info.fr), relevé du ${d}/${m}/${y}, publié par Boncourant (Licence Ouverte 2.0). Liste non exhaustive. Le relevé ne dit pas si un prix est fixe ou révisable : vérifie-le, avec le prix, chez le fournisseur avant de souscrire.`;
+  }
+
+  $('load').addEventListener('click', async () => {
+    $('load').disabled = true;
+    $('status').textContent = 'Chargement des offres…';
+    try {
+      data = await fetchOffers();
+      const powers = offerPowers(data);
+      $('kva').replaceChildren(...powers.map((p) => new Option(`${p} kVA`, String(p))));
+      $('kva').value = String(powers.includes(kva()) ? kva() : powers.includes(6) ? 6 : powers[0]);
+      $('load').hidden = true;
+      $('body').hidden = false;
+      $('status').textContent = '';
+      render();
+    } catch (err) {
+      $('status').textContent = err.message;
+    }
+    $('load').disabled = false;
+  });
+  $('kva').addEventListener('change', () => { onKva(Number($('kva').value)); render(); });
+  for (const n of ['option', 'special']) $(n).addEventListener('change', render);
+  $('more').addEventListener('click', () => { all = !all; render(); });
+  return { render };
+}
