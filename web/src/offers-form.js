@@ -1,6 +1,6 @@
 // Bloc « Offres du marché » de l'onglet Prix : offres classées par facture annuelle, chargées à la demande.
-import { DYNAMIC_LIST, SOBRY, rulesOffers } from './offers-rules.js';
-import { fetchOffers, fetchTempo, offerCondition, offerPowers, rankOffers, yearlyUse } from './offers.js';
+import { DYNAMIC_LIST, SOBRY, blankDynamic, rulesOffers, splitDynamics } from './offers-rules.js';
+import { fetchDynamics, fetchOffers, fetchTempo, offerCondition, offerPowers, rankOffers, yearlyUse } from './offers.js';
 
 const frDate = (iso) => iso.split('-').reverse().join('/');
 const HTML = `
@@ -22,8 +22,14 @@ const HTML = `
       <tbody></tbody>
     </table></div>
     <button type="button" class="ghost small" data-more></button>
+    <div class="note-box strategy dynamics" data-dynamics>
+      <p><strong>Offres à prix dynamique : ce qui est automatique, ce qui ne l'est pas</strong></p>
+      <p data-dynamics-intro></p>
+      <ul></ul>
+      <p data-dynamics-how>Pour les essayer, ouvre la grille tarifaire du fournisseur, puis « Saisir ses prix » : l'onglet « Batterie » s'ouvre avec le prix de gros et la TVA déjà posés. Il te reste à ajouter la part fixe par kWh, TTC : acheminement, accise et marge. Si elle change selon l'heure ou la saison, ajoute une règle. L'abonnement n'est pas compté : compare-le à part.</p>
+    </div>
     <details data-others hidden><summary></summary><p class="market-note"></p></details>
-    <p class="market-note">Source : <a href="https://comparateur-offres.energie-info.fr" rel="noopener">comparateur d'offres du Médiateur national de l'énergie</a> (energie-info.fr), relevé du <span data-date></span>, <a href="https://www.data.gouv.fr/datasets/6b01ea35f8ef12cde1145907" rel="noopener">publié par Boncourant</a> (<a href="https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf" rel="noopener">Licence Ouverte 2.0</a>). Couleurs et prix Tempo : RTE et CRE, via <a href="https://jourtempo.fr" rel="noopener">Jour Tempo</a> (Licence Ouverte 2.0)<span data-tempo-date></span>. Offres dynamiques : <a href="${DYNAMIC_LIST.url}" rel="noopener">liste du Médiateur</a>, prix de la <a href="${SOBRY.url}" rel="noopener">grille Sobry</a> du ${frDate(SOBRY.effet)}, recopiée à la main ; leur facture est calculée avec les prix de gros passés et ne prédit pas la prochaine. Tarif réglementé : <a href="https://www.data.gouv.fr/datasets/historique-des-tarifs-reglementes-de-vente-delectricite-pour-les-consommateurs-residentiels" rel="noopener">Commission de régulation de l'énergie (CRE)</a>. Liste non exhaustive. Le relevé ne dit pas si un prix est fixe ou révisable : vérifie-le, avec le prix, chez le fournisseur avant de souscrire.</p>
+    <p class="market-note">Source : <a href="https://comparateur-offres.energie-info.fr" rel="noopener">comparateur d'offres du Médiateur national de l'énergie</a> (energie-info.fr), relevé du <span data-date></span>, <a href="https://www.data.gouv.fr/datasets/6b01ea35f8ef12cde1145907" rel="noopener">publié par Boncourant</a> (<a href="https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf" rel="noopener">Licence Ouverte 2.0</a>). Couleurs et prix Tempo : RTE et CRE, via <a href="https://jourtempo.fr" rel="noopener">Jour Tempo</a> (Licence Ouverte 2.0)<span data-tempo-date></span>. Fournisseurs à prix dynamique : <a href="${DYNAMIC_LIST.url}" rel="noopener">fiche du Médiateur</a><span data-dynamics-date></span>. Prix de Sobry : <a href="${SOBRY.url}" rel="noopener">grille du fournisseur</a> du ${frDate(SOBRY.effet)}, recopiée à la main ; la facture est calculée avec les prix de gros passés et ne prédit pas la prochaine. Tarif réglementé : <a href="https://www.data.gouv.fr/datasets/historique-des-tarifs-reglementes-de-vente-delectricite-pour-les-consommateurs-residentiels" rel="noopener">Commission de régulation de l'énergie (CRE)</a>. Liste non exhaustive. Le relevé ne dit pas si un prix est fixe ou révisable : vérifie-le, avec le prix, chez le fournisseur avant de souscrire.</p>
   </div>`;
 const SHORT = 8;
 const fmt = (n, d = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -31,12 +37,13 @@ const node = (tag, text, className = '') => { const e = document.createElement(t
 
 /**
  * `getPoints()` : mesures affichées ; `getRanges()` : { ranges, own } heures creuses du compteur (own : saisies
- * par l'utilisateur) ; `kva` / `onKva` : puissance retenue ; `onTest(offre, ranges)` : simuler avec la batterie.
+ * par l'utilisateur) ; `kva` / `onKva` : puissance retenue ; `onTest(offre, ranges)` : simuler avec la batterie ;
+ * `onManual(tarif)` : saisir à la main les prix d'un fournisseur dynamique.
  */
-export function mountOffers(el, { getPoints, getRanges, kva, onKva, onTest }) {
+export function mountOffers(el, { getPoints, getRanges, kva, onKva, onTest, onManual }) {
   el.innerHTML = HTML;
   const $ = (name) => el.querySelector(`[data-${name}]`);
-  let data = null; let tempo = null; let all = false;
+  let data = null; let tempo = null; let dynamics = DYNAMIC_LIST; let all = false;
 
   function row(o, ranges) {
     const tr = document.createElement('tr');
@@ -55,6 +62,25 @@ export function mountOffers(el, { getPoints, getRanges, kva, onKva, onTest }) {
     return tr;
   }
 
+  /** Fournisseurs dynamiques cités par le Médiateur : ceux dont les prix sont repris, et ceux à saisir à la main. */
+  function renderDynamics() {
+    const { priced, manual } = splitDynamics(dynamics);
+    const names = (list) => list.map((f) => f.nom).join(', ');
+    $('dynamics-intro').textContent = `Les noms des fournisseurs sont relevés chaque semaine sur la fiche du Médiateur national de l'énergie, qui ne donne pas leurs prix. ${priced.length ? `Prix repris dans la liste ci-dessus : ${names(priced)}. ` : ''}${manual.length ? 'Prix non récupérés, à saisir toi-même :' : 'Aucun autre fournisseur n\'y est cité.'}`;
+    $('dynamics').querySelector('ul').replaceChildren(...manual.map((f) => {
+      const li = document.createElement('li');
+      const link = node('a', 'voir son offre'); link.href = f.site; link.rel = 'noopener';
+      const btn = node('button', 'Saisir ses prix', 'ghost small');
+      btn.type = 'button';
+      btn.setAttribute('aria-label', `Saisir les prix de ${f.nom}`);
+      btn.addEventListener('click', () => onManual(blankDynamic(f.nom)));
+      li.append(node('strong', f.nom), ' (', link, ') ', btn);
+      return li;
+    }));
+    $('dynamics-how').hidden = !manual.length;
+    $('dynamics-date').textContent = `, ${dynamics.maj ? `mise à jour le ${frDate(dynamics.maj)}, ` : ''}lue le ${frDate(dynamics.lu)}`;
+  }
+
   function render() {
     const points = getPoints();
     if (!data || !points?.length) return;
@@ -68,7 +94,7 @@ export function mountOffers(el, { getPoints, getRanges, kva, onKva, onTest }) {
     $('more').textContent = all ? 'Réduire la liste' : `Voir les ${offers.length} offres`;
     $('note').textContent = `Sur ${fmt(use.kwh)} kWh par an, dont ${fmt(use.hcShare * 100)} % en heures creuses${own ? '' : ' (22 h – 6 h par défaut : indique les tiennes dans « Mon tarif », option heures creuses)'}.`
       + (use.days < 360 ? ` Estimation étendue à une année à partir de ${fmt(use.days)} jours : une période d'hiver ou d'été la fausse nettement si tu te chauffes à l'électricité, et surtout pour Tempo, dont les jours chers tombent en hiver.` : '');
-    const others = [...(data.autres ?? []), ...DYNAMIC_LIST.missing].filter((o) => !extra.some((e) => e.f === o.f && e.o === o.o));
+    const others = (data.autres ?? []).filter((o) => !extra.some((e) => e.f === o.f && e.o === o.o));
     $('others').hidden = !others.length;
     $('others').firstElementChild.textContent = `${others.length} offres non comparées (week-end, saisons…)`;
     $('others').lastElementChild.textContent = `Leur prix n'est pas dans nos sources, souvent parce qu'il change selon le jour ou la saison : ${others.map((o) => `${o.f} ${o.o}`).join(' ; ')}.`;
@@ -80,7 +106,10 @@ export function mountOffers(el, { getPoints, getRanges, kva, onKva, onTest }) {
     $('load').disabled = true;
     $('status').textContent = 'Chargement des offres…';
     try {
-      [data, tempo] = await Promise.all([fetchOffers(), fetchTempo()]);
+      let list;
+      [data, tempo, list] = await Promise.all([fetchOffers(), fetchTempo(), fetchDynamics()]);
+      dynamics = list ?? DYNAMIC_LIST;
+      renderDynamics();
       const powers = offerPowers(data);
       $('kva').replaceChildren(...powers.map((p) => new Option(`${p} kVA`, String(p))));
       $('kva').value = String(powers.includes(kva()) ? kva() : powers.includes(6) ? 6 : powers[0]);

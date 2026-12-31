@@ -19,6 +19,12 @@ export async function fetchTempo(url = TEMPO_URL) {
   try { const res = await fetch(url); return res.ok ? await res.json() : null; } catch { return null; }
 }
 
+/** Fournisseurs d'offres dynamiques cités par le Médiateur, ou null si le fichier manque ou est vide. */
+export async function fetchDynamics(url = OFFERS_URL.replace(/[^/]+$/, 'dynamiques.json')) {
+  const list = await fetchTempo(url);
+  return list?.fournisseurs?.length ? list : null;
+}
+
 export async function fetchOffers(url = OFFERS_URL) {
   let res;
   try { res = await fetch(url); } catch { throw new Error('Liste des offres injoignable : vérifie ta connexion.'); }

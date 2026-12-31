@@ -3,15 +3,16 @@ name: Relevé des offres d'électricité
 # Copie chaque semaine le dernier relevé des offres pour les particuliers (comparateur du Médiateur
 # national de l'énergie, publié par Boncourant sous Licence Ouverte 2.0) dans offres/particuliers.json
 # de la branche « donnees », que l'application lit directement. Copie aussi chaque jour les couleurs et
-# le barème Tempo (Jour Tempo, Licence Ouverte 2.0) dans offres/tempo.json. Aucun secret nécessaire.
+# le barème Tempo (Jour Tempo, Licence Ouverte 2.0) dans offres/tempo.json et, chaque semaine,
+# les noms des fournisseurs à prix dynamique (fiche du Médiateur) dans offres/dynamiques.json. Aucun secret.
 
 on:
   schedule:
-    - cron: '41 5 * * 1' # le lundi matin, offres et Tempo : le relevé des offres date de la fin de semaine
+    - cron: '41 5 * * 1' # le lundi matin, tout : le relevé des offres date de la fin de semaine
     - cron: '41 5 * * 0,2-6' # les autres jours, Tempo seulement : la couleur des jours change chaque jour
   push:
     branches: [master]
-    paths: [server/offres_archive.py, server/tempo_archive.py, .github/workflows/offres.yml]
+    paths: [server/offres_archive.py, server/tempo_archive.py, server/dynamiques_archive.py, .github/workflows/offres.yml]
   workflow_dispatch:
 
 permissions:
@@ -38,6 +39,11 @@ jobs:
         id: tempo
         continue-on-error: true # une panne de Jour Tempo n'empêche pas de copier les offres
         run: python server/tempo_archive.py --out data/offres/tempo.json
+      - name: Relever les noms des fournisseurs dynamiques
+        id: dynamiques
+        if: github.event.schedule != '41 5 * * 0,2-6'
+        continue-on-error: true
+        run: python server/dynamiques_archive.py --out data/offres/dynamiques.json
       - name: Récupérer le dernier relevé
         if: github.event.schedule != '41 5 * * 0,2-6'
         run: python server/offres_archive.py --out data/offres/particuliers.json
@@ -53,6 +59,6 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "Offres d'électricité et Tempo : copie du $(date -u +%Y-%m-%d)"
           git push origin donnees
-      - name: Signaler une panne Tempo
-        if: steps.tempo.outcome == 'failure'
+      - name: Signaler une panne (Tempo ou fournisseurs dynamiques)
+        if: ${{ !cancelled() && (steps.tempo.outcome == 'failure' || steps.dynamiques.outcome == 'failure') }}
         run: exit 1

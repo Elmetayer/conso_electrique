@@ -340,6 +340,7 @@ function makePanel(panelEl) {
       showView('batterie');
       window.scrollTo(0, 0);
     },
+    onManual(t) { testTariff(t); showView('batterie'); panelEl.querySelector('[data-btariff-form]').scrollIntoView({ block: 'center' }); },
   });
 
   // ---------- Tension réseau (Ecowatt archivé + déséquilibre et prix des écarts via ENTSO-E + conso nationale éco2mix) ----------

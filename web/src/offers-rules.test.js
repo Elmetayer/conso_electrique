@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SOBRY, rulesOffers, sobryTariff, tempoTariff } from './offers-rules.js';
+import { DYNAMIC_LIST, SOBRY, blankDynamic, rulesOffers, sobryTariff, splitDynamics, tempoTariff } from './offers-rules.js';
 import { rankOffers, yearlyUse } from './offers.js';
 import { attachTariff, normalizeTariff } from './tariff.js';
 
@@ -24,6 +24,20 @@ describe('Tempo', () => {
   it('n\'est pas proposé si une couleur manque', () => {
     expect(tempoTariff({ ...tempo, fin: '2026-01-06' }, points)).toBeNull();
     expect(tempoTariff({ ...tempo, debut: '2026-01-06' }, points)).toBeNull();
+  });
+});
+
+describe('fournisseurs dynamiques du Médiateur', () => {
+  it('sépare les prix repris ici de ceux à saisir, y compris pour un nouveau venu', () => {
+    const split = (names) => splitDynamics({ fournisseurs: names.map((nom) => ({ nom })) });
+    expect(split(['FRANK', 'SOBRY', 'NOUVEAU']).manual.map((f) => f.nom)).toEqual(['FRANK', 'NOUVEAU']);
+    expect(split(['Sobry Énergie']).manual).toEqual([]);
+    expect(splitDynamics(DYNAMIC_LIST).priced).toHaveLength(1);
+  });
+  it('le tarif à compléter est refusé tant que la part fixe manque', () => {
+    const t = blankDynamic('FRANK');
+    expect(normalizeTariff(t)).toBeNull();
+    expect(normalizeTariff({ ...t, price: { ...t.price, add: 0.14 } })).not.toBeNull();
   });
 });
 

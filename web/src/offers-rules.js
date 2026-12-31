@@ -2,17 +2,38 @@
 // tarifs à règles (tariff-rules.js), valorisés mesure par mesure.
 //
 // Tempo : couleurs et barème copiés chaque jour dans la branche « donnees » (server/tempo_archive.py).
-// Prix dynamique : la liste des fournisseurs est celle du Médiateur national de l'énergie (DYNAMIC_LIST), qui les
-// tient à part de son comparateur et n'en donne pas les prix. Valeurs relevées à la main dans la grille officielle
-// du fournisseur, avec sa date : à mettre à jour quand il en publie une nouvelle.
+// Prix dynamique : les noms des fournisseurs viennent chaque semaine de la fiche du Médiateur national de l'énergie,
+// qui tient ces offres à part de son comparateur et n'en donne pas les prix. Les prix de Sobry sont relevés à la main
+// dans sa grille officielle, avec sa date : à mettre à jour quand il en publie une nouvelle. Ceux des autres
+// fournisseurs de la liste ne sont pas repris : l'application les cite et propose de les saisir.
 
 import { attachTariff, summarizeTariff } from './tariff.js';
 
-/** Fournisseurs d'offres dynamiques « pures » selon le Médiateur, lue le 31/12/2026 ; `missing` : sans prix ici. */
+/**
+ * Fournisseurs d'offres dynamiques « pures » selon le Médiateur. Copie de secours : la liste à jour est lue chaque
+ * semaine sur sa fiche (server/dynamiques_archive.py) et chargée par fetchDynamics, au même format.
+ */
 export const DYNAMIC_LIST = {
   url: 'https://www.energie-info.fr/fiche_pratique/quest-ce-quune-offre-a-tarification-dynamique/',
-  missing: [{ f: 'Frank Énergie', o: 'contrat dynamique' }],
+  maj: '2026-02-10', lu: '2026-12-31',
+  fournisseurs: [
+    { nom: 'FRANK', site: 'https://www.frankenergie.fr/fr/tarification-dynamique' },
+    { nom: 'SOBRY', site: 'https://www.sobry.co/particulier' },
+  ],
 };
+/** Fournisseurs dont les prix sont repris ici (SOBRY, plus bas). */
+const PRICED = ['sobry'];
+
+/** Sépare les fournisseurs de la liste : prix repris ici, ou à saisir à la main. */
+export function splitDynamics(list) {
+  const known = (f) => PRICED.some((n) => f.nom.toLowerCase().split(/[^a-z0-9]+/).includes(n));
+  return { priced: list.fournisseurs.filter(known), manual: list.fournisseurs.filter((f) => !known(f)) };
+}
+
+/** Tarif de départ d'une offre dynamique à saisir : prix spot + TVA, et la part fixe laissée vide (donc incomplet). */
+export const blankDynamic = (name) => ({
+  kind: 'rules', name, dayStart: 0, rules: [], label: 'Tout le temps', price: { spot: VAT, add: '' },
+});
 
 const VAT = 1.2;
 const WINTER = [11, 12, 1, 2, 3]; // saison haute du TURPE
