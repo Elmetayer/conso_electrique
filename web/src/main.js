@@ -319,23 +319,28 @@ function makePanel(panelEl) {
   });
   tariffForm.set(tariffRaw());
   const offers = mountOffers(panelEl.querySelector('[data-offers]'), {
-    getPoints: () => state.points,
-    /** Heures creuses du compteur : celles de mon tarif s'il est en heures creuses, sinon les plages par défaut. */
+    getPoints: () => state.priced ?? state.points,
+    /** Heures creuses du compteur : celles de mon tarif (option ou règle « heures creuses »), sinon les plages par défaut. */
     getRanges() {
       const t = currentTariff();
-      return t?.kind === 'hchp' ? { ranges: t.ranges, own: true } : { ranges: parseRanges(DEFAULT_RANGES), own: false };
+      const own = t?.kind === 'hchp' ? t.ranges : t?.kind === 'rules' ? t.rules.find((r) => /creuse/i.test(r.label) && r.when.ranges)?.when.ranges : null;
+      return own ? { ranges: own, own: true } : { ranges: parseRanges(DEFAULT_RANGES), own: false };
     },
     kva: () => store.get(KVA_KEY, 6),
     onKva: (v) => store.set(KVA_KEY, v),
     onTest(o, ranges) {
-      const t = offerTariff(o, ranges);
-      const text = (v) => (v == null ? '' : fmt(v, 4));
-      saveTest({ kind: t.kind, base: text(t.base), hp: text(t.hp), hc: text(t.hc), ranges: formatRanges(ranges) });
-      testForm.set(testRaw);
-      setMode('other');
+      if (o.tariff) testTariff(o.tariff);
+      else {
+        const t = offerTariff(o, ranges);
+        const text = (v) => (v == null ? '' : fmt(v, 4));
+        saveTest({ kind: t.kind, base: text(t.base), hp: text(t.hp), hc: text(t.hc), ranges: formatRanges(ranges) });
+        testForm.set(testRaw);
+        setMode('other');
+      }
       showView('batterie');
       window.scrollTo(0, 0);
     },
+    onManual(t) { testTariff(t); showView('batterie'); panelEl.querySelector('[data-btariff-form]').scrollIntoView({ block: 'center' }); },
   });
 
   // ---------- Tension réseau (Ecowatt archivé + déséquilibre et prix des écarts via ENTSO-E + conso nationale éco2mix) ----------

@@ -430,3 +430,7 @@ details.ideal-card:not(.block) > summary { padding: 0.7rem 0.9rem; }
   .chips > span { width: 100%; }
   .chips b { min-width: 2.2rem; padding: 0.5rem 0.4rem; }
 }
+.note-box.dynamics { margin: 0.75rem 0; }
+.dynamics ul { margin: 0 0 0.5rem; padding-left: 1.2rem; }
+.dynamics li { margin: 0.3rem 0; }
+.dynamics p:last-child { margin-bottom: 0; }

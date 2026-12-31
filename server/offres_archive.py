@@ -11,6 +11,7 @@ Format : {"source", "licence", "jeu", "releve": "AAAA-MM-JJ",
   "offres": [{"f": fournisseur, "o": offre, "kva", "opt": "base" | "hchp", "type": type de prix ou null,
               "vert": bool, "abo": €/mois TTC, "base" | "hp" et "hc": €/kWh TTC}],
   "autres": [{"f", "o"}] offres sans prix simple (Tempo, week-end, saisons…), que le relevé source ne chiffre pas,
+  "tempo": {kva: abonnement Tempo en €/mois TTC},
   "trv": [{"kva", "opt", "abo", "base" | "hp" et "hc", "effet": date d'effet du barème}]}
 
 Usage : python server/offres_archive.py --out data/offres/particuliers.json [--csv fichier local]
@@ -59,7 +60,7 @@ def convert(text: str) -> dict:
     if not rows:
         raise ValueError("aucune ligne Enedis dans le fichier source")
     last = max(r["date_releve"] for r in rows)
-    offers, trv, others = {}, {}, set()
+    offers, trv, others, tempo = {}, {}, set(), {}
     for r in rows:
         opt = OPTIONS.get(r.get("option", ""))
         kva = _num(r.get("puissance_kva"), 1, 36)
@@ -76,11 +77,14 @@ def convert(text: str) -> dict:
                  "vert": (r.get("offre_verte") or "").strip().lower() in ("true", "1"), **price}
             offers[json.dumps(o, sort_keys=True)] = o  # doublons exacts retirés
         else:
+            if r["offre"].strip().upper() == "TEMPO":  # prix du kWh : voir tempo_archive.py
+                tempo[kva] = _num(r.get("abonnement_mensuel_ttc_eur"), 0, 500)
             others.add((r["fournisseur"].strip(), r["offre"].strip()))
     if len(offers) < MIN_OFFERS:
         raise ValueError(f"{len(offers)} offres seulement au {last}")
     others -= {(o["f"], o["o"]) for o in offers.values()}  # chiffrée dans une autre option ou puissance
     return {**META, "releve": last, "autres": [{"f": f, "o": o} for f, o in sorted(others)],
+            "tempo": {str(k): v for k, v in sorted(tempo.items()) if v is not None},
             "offres": sorted(offers.values(), key=lambda o: (o["kva"], o["opt"], o["f"], o["o"], o["abo"])),
             "trv": [trv[k] for k in sorted(trv)]}
 

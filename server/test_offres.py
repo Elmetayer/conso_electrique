@@ -30,9 +30,11 @@ def test_dernier_releve_enedis_seulement():
 
 
 def test_lignes_incompletes_et_doublons_ecartes():
-    d = oa.convert(source(line(name="Sans prix", base=""), line(name="Aberrante", base="18.5"), line(name="Offre 0")))
+    d = oa.convert(source(line(name="Sans prix", base=""), line(name="Aberrante", base="18.5"), line(name="Offre 0"),
+                          line(opt="hp_hc", name="TEMPO", base="")))
     assert len(d["offres"]) == oa.MIN_OFFERS
-    assert [o["o"] for o in d["autres"]] == ["Aberrante", "Sans prix"]
+    assert [o["o"] for o in d["autres"]] == ["Aberrante", "Sans prix", "TEMPO"]
+    assert d["tempo"] == {"6": 15.5}
 
 
 def test_source_vide_ou_trop_courte_refusee(tmp_path):

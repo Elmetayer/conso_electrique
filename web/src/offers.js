@@ -12,6 +12,19 @@ import { attachTariff, summarizeTariff } from './tariff.js';
 export const OFFERS_URL = import.meta.env?.VITE_OFFRES_URL
   ?? 'https://raw.githubusercontent.com/Elmetayer/conso_electrique/donnees/offres/particuliers.json';
 
+export const TEMPO_URL = OFFERS_URL.replace(/[^/]+$/, 'tempo.json');
+
+/** Couleurs et prix Tempo, ou null : la liste reste utilisable sans eux. */
+export async function fetchTempo(url = TEMPO_URL) {
+  try { const res = await fetch(url); return res.ok ? await res.json() : null; } catch { return null; }
+}
+
+/** Fournisseurs d'offres dynamiques cités par le Médiateur, ou null si le fichier manque ou est vide. */
+export async function fetchDynamics(url = OFFERS_URL.replace(/[^/]+$/, 'dynamiques.json')) {
+  const list = await fetchTempo(url);
+  return list?.fournisseurs?.length ? list : null;
+}
+
 export async function fetchOffers(url = OFFERS_URL) {
   let res;
   try { res = await fetch(url); } catch { throw new Error('Liste des offres injoignable : vérifie ta connexion.'); }
@@ -50,19 +63,19 @@ export function yearlyUse(points, ranges) {
 
 /** Facture annuelle TTC, abonnement compris. */
 export function yearlyBill(o, use) {
-  const energy = o.opt === 'base' ? use.kwh * o.base : use.kwh * (use.hcShare * o.hc + (1 - use.hcShare) * o.hp);
+  const energy = o.avg != null ? use.kwh * o.avg : o.opt === 'base' ? use.kwh * o.base : use.kwh * (use.hcShare * o.hc + (1 - use.hcShare) * o.hp);
   return { energy, subscription: o.abo * 12, total: energy + o.abo * 12 };
 }
 
 /**
  * Offres d'une puissance classées de la moins chère à la plus chère, avec leur facture et l'écart au
- * tarif réglementé de la même option. `special` : garde aussi les offres à conditions particulières. `ref` : factures au tarif réglementé, par option.
+ * tarif réglementé de la même option (heures creuses pour les offres à règles, `extra`, cf. offers-rules.js). `special` : garde aussi les offres à conditions particulières. `ref` : factures au tarif réglementé, par option.
  */
-export function rankOffers(data, { kva, use, option = 'all', special = false }) {
+export function rankOffers(data, { kva, use, option = 'all', special = false, extra = [] }) {
   const keep = (o) => o.kva === kva && (option === 'all' || o.opt === option);
-  const ref = Object.fromEntries((data.trv ?? []).filter(keep).map((o) => [o.opt, yearlyBill(o, use)]));
-  const offers = data.offres.filter((o) => keep(o) && (special || !offerCondition(o)))
-    .map((o) => { const bill = yearlyBill(o, use); return { ...o, bill, gap: ref[o.opt] ? bill.total - ref[o.opt].total : null }; })
+  const ref = Object.fromEntries((data.trv ?? []).filter((o) => o.kva === kva).map((o) => [o.opt, yearlyBill(o, use)]));
+  const offers = [...data.offres, ...extra].filter((o) => keep(o) && (special || !offerCondition(o)))
+    .map((o) => { const bill = yearlyBill(o, use); const r = ref[o.opt === 'rules' ? 'hchp' : o.opt]; return { ...o, bill, gap: r ? bill.total - r.total : null }; })
     .sort((a, b) => a.bill.total - b.bill.total);
   return { offers, ref };
 }
