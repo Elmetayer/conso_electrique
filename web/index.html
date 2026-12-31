@@ -318,6 +318,20 @@
               <label>Rendement garanti (%) <input name="efficiencyRetention" type="number" min="0" max="100" step="1" value="90" /><small>du rendement initial, en fin de garantie</small></label>
             </div>
           </fieldset>
+          <fieldset>
+            <legend>Valorisation du surplus</legend>
+            <div class="bgrid">
+              <label>Énergie réinjectée au réseau <select name="exportMode">
+                <option value="none">Aucune réinjection</option>
+                <option value="fixed">Prix fixe</option>
+                <option value="spot">Prix spot moins une commission</option>
+                <option value="slot">Prix d'achat du créneau</option>
+              </select></label>
+              <label data-export="fixed" hidden>Prix de revente (€/kWh) <input name="exportPrice" type="number" min="0" step="0.001" value="0.011" /></label>
+              <label data-export="spot" hidden>Commission (€/kWh) <input name="exportFee" type="number" min="0" step="0.001" value="0.005" /><small>retirée du prix spot du créneau</small></label>
+            </div>
+            <p class="market-note" style="margin-top: 0.6rem" data-export-note></p>
+          </fieldset>
           <details class="advanced">
             <summary>Paramètres de la stratégie</summary>
             <div class="bgrid">
@@ -325,7 +339,6 @@
               <label>Charge maxi (%) <input name="socMax" type="number" min="10" max="100" step="5" value="100" /></label>
               <label>Charge au départ (%) <input name="socInit" type="number" min="0" max="100" step="5" value="10" /><small>bornée à la plage ci-contre</small></label>
               <label>Réseau et taxes (€/kWh soutiré) <input name="gridFeeEurPerKWh" type="number" min="0" step="0.01" value="0" /><small>s'ajoutent au prix spot (pas au tarif choisi, déjà TTC) ; les pertes augmentent le soutirage</small></label>
-              <label class="check"><input name="allowExport" type="checkbox" /> Réinjecter au réseau (au prix du moment)</label>
             </div>
           </details>
           <div class="actions">
@@ -353,10 +366,10 @@
             <h3>Semaine type</h3>
             <label class="inline" data-bweek-wrap hidden>Semaine affichée <select data-bweek></select></label>
           </div>
-          <div class="legend" aria-hidden="true"><span><i style="background:#3b82f6"></i>charge (depuis le réseau)</span><span><i style="background:#ea580c"></i>décharge (consommation évitée)</span></div>
+          <div class="legend" aria-hidden="true"><span><i style="background:#3b82f6"></i>charge (depuis le réseau)</span><span><i style="background:#ea580c"></i><span data-export-legend>décharge (consommation évitée)</span></span></div>
           <div class="chart" data-battery-week></div>
           <h3>Comment ta consommation est couverte</h3>
-          <p class="market-note">À chaque instant, ta consommation (trait noir) est fournie par le réseau (gris) ou par la batterie (orange). Au-dessus de la courbe, le réseau recharge la batterie (bleu).</p>
+          <p class="market-note">À chaque instant, ta consommation (trait noir) est fournie par le réseau (gris) ou par la batterie (orange). Au-dessus de la courbe, le réseau recharge la batterie (bleu). En dessous de zéro, la batterie revend au réseau (violet), si la réinjection est choisie.</p>
           <div class="chart" data-battery-cover></div>
           <div class="battery-grid">
             <div><h3>Profil moyen par créneau</h3><div class="chart" data-battery-profile></div></div>
