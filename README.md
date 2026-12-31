@@ -10,6 +10,7 @@ Visualisez la consommation de votre compteur Linky sous forme de heatmaps (jour 
 - **Décomposer la consommation** : retire du total des appareils mesurés (fichier de courbe de charge) et estime la part liée à la température du département (ODRÉ, complété par Open-Meteo pour les dernières semaines) ou à un autre signal.
 - **CO₂** : un choix sur la carte convertit la consommation en grammes de CO₂, selon l'intensité de la production française à chaque créneau (RTE éco2mix, lu directement sur ODRÉ).
 - **Heure du pic** : dans « Tension réseau », l'heure de votre pic de consommation comparée à celle du pic national (RTE éco2mix).
+- **Tarif idéal** : la forme de tarif (plages, saisons, jours chers, prix spot) qui donne la facture la plus basse dans « Prix », ou qui rembourse une batterie dans « Batterie » ; on peut aussi décrire son propre tarif à règles.
 - Pas de temps d'1 heure ou de 30 minutes (le plus fin, une case par mesure Linky), indicateurs (énergie, pic), plafond de puissance souscrite, export PNG / SVG / CSV, données d'exemple (`?demo`).
 
 ## Architecture

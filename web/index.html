@@ -232,6 +232,16 @@
         <div class="chart" data-captured></div>
         <h3>Ton tarif face au prix de gros</h3>
         <div class="offer-result" data-offer-result></div>
+        <div class="tariff-box ideal" data-ideal-price>
+          <h3>Tarif idéal pour ta consommation</h3>
+          <p class="market-note">Quelle forme de tarif donnerait la facture la plus basse, sans changer tes habitudes ? L'application compare un prix unique, plusieurs plages, des prix par saison et des prix qui suivent le marché, tous calés sur le prix de gros. <a href="docs.html#tarif-ideal">Comment est-ce calculé ?</a></p>
+          <div class="inline-controls">
+            <label class="inline">Réseau, taxes et marge (€/kWh TTC) <input data-ideal-fixed inputmode="decimal" autocomplete="off" placeholder="d'après mon tarif" /></label>
+            <button type="button" class="small" data-ideal-run>Chercher le tarif idéal</button>
+          </div>
+          <span class="status" data-ideal-status role="status"></span>
+          <div data-ideal-result></div>
+        </div>
         <h3>Profil journalier moyen</h3>
         <div class="chart" data-profile></div>
         <h3>Coût au prix de gros, par jour</h3>
@@ -284,6 +294,7 @@
             <label><input type="radio" name="bmode" value="current" checked /> Mon tarif actuel</label>
             <label><input type="radio" name="bmode" value="other" /> Un autre tarif</label>
             <label><input type="radio" name="bmode" value="advice" /> Conseil</label>
+            <label><input type="radio" name="bmode" value="ideal" /> Tarif idéal</label>
           </div>
           <p class="market-note" data-bmode-note></p>
           <div data-bcurrent></div>
@@ -306,7 +317,7 @@
               <label>Capacité utile (kWh) <input name="capacityKWh" type="number" min="0.5" step="0.5" value="5" /></label>
               <label>Puissance max (kW) <input name="powerKW" type="number" min="0.1" step="0.1" value="2.5" /><small>charge et décharge</small></label>
               <label>Rendement (%) <input name="roundTrip" type="number" min="50" max="100" step="1" value="92" /><small>part de l'énergie chargée qui est restituée</small></label>
-              <label>Prix de la batterie installée (€) <input name="batteryPrice" type="number" min="0" step="100" placeholder="facultatif" /><small>pour le temps de retour et le conseil</small></label>
+              <label>Prix de la batterie installée (€) <input name="batteryPrice" type="number" min="0" step="100" placeholder="facultatif" /><small>pour le temps de retour, le conseil et le tarif idéal</small></label>
             </div>
           </fieldset>
           <fieldset>
@@ -347,6 +358,7 @@
           </div>
         </form>
         <div class="advice" data-battery-advice hidden></div>
+        <div class="ideal" data-battery-ideal hidden></div>
         <div data-battery-result hidden>
           <p class="note-box strategy used" data-battery-used></p>
           <div class="kpis" data-battery-kpis></div>

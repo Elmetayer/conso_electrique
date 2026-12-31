@@ -15,6 +15,8 @@ import { CLOSE_MIN, comparePeaks, fetchNationalLoad, fmtDuration } from './peak.
 import { DEFAULT_THRESHOLD, attachTension, demoTension, fetchEcowatt, fetchImbalance, monthsBetween, summarizeTension, tensionState, thresholdMax, topTension } from './tension.js';
 import { attachTariff, formatRanges, hcMinutesPerDay, normalizeTariff, summarizeTariff } from './tariff.js';
 import { mountTariffForm, rangesStrip } from './tariff-form.js';
+import { rulesLabel, tariffDetail } from './rules-form.js';
+import { renderCheapest, renderPayback } from './ideal-form.js';
 import { attachPrices, capturedBy, capturedUnit, compareOffer, demoLoads, demoPrices, fetchDayAhead, parseEuro, pointsIn, priceRange, summarizeMarket, weekWindows } from './prices.js';
 
 const CAP_OPTIONS = [3, 6, 9, 12, 15, 18, 24, 30, 36];
@@ -111,12 +113,13 @@ function tariffRaw() {
   return { kind: 'base', base: old ?? '', hp: '', hc: '', ranges: '' };
 }
 /** Tarif complet ({ kind, base | hp, hc, ranges }) à partir des textes saisis, ou null s'il est incomplet. */
-const toTariff = (r) => normalizeTariff({ kind: r.kind, base: parseEuro(r.base), hp: parseEuro(r.hp), hc: parseEuro(r.hc), ranges: r.ranges });
+const toTariff = (r) => normalizeTariff(r.kind === 'rules' ? { ...r.rules, kind: 'rules' } : { kind: r.kind, base: parseEuro(r.base), hp: parseEuro(r.hp), hc: parseEuro(r.hc), ranges: r.ranges });
 const currentTariff = () => toTariff(tariffRaw());
 const euroKWh = (v) => `${fmt(v, 4)} €`;
 /** Description courte du tarif : « HC/HP : HP 0,2146 €, HC 0,1696 € (22:00-06:00) ». */
 function tariffLabel(t) {
   if (!t) return '';
+  if (t.kind === 'rules') return rulesLabel(t);
   if (t.kind === 'base') return `option base à ${euroKWh(t.base)}/kWh`;
   const ranges = t.ranges.map(([a, b]) => `${Math.floor(a / 60)} h${a % 60 ? String(a % 60).padStart(2, '0') : ''} – ${Math.floor(b / 60)} h${b % 60 ? String(b % 60).padStart(2, '0') : ''}`).join(', ');
   return `heures pleines à ${euroKWh(t.hp)}/kWh, heures creuses à ${euroKWh(t.hc)}/kWh (HC ${ranges})`;
@@ -144,7 +147,7 @@ function renderKpis(el, priceEl, s, m, t) {
   if (t) {
     tiles.push(['Valorisation à ton tarif', `${fmt(t.cost, 2)} €`, t.kind === 'hchp'
       ? `${euroKWh(t.avgPrice)}/kWh en moyenne · ${fmt(t.hcShare * 100)} % en heures creuses`
-      : `${euroKWh(t.avgPrice)}/kWh (option base), TTC`]);
+      : `${euroKWh(t.avgPrice)}/kWh${t.kind === 'rules' ? ' en moyenne' : ' (option base)'}, TTC`]);
   }
   renderTiles(el, tiles.slice(0, 3));
   renderTiles(priceEl, tiles.slice(3));
@@ -521,6 +524,7 @@ function makePanel(panelEl) {
   const MODE_NOTES = {
     other: 'Un tarif à essayer, sans toucher à ton tarif actuel : change l\'option, les prix ou les plages.',
     advice: 'Quel tarif faut-il au minimum pour qu\'une batterie fasse faire des économies ? Indique le prix des heures pleines et les plages d\'heures creuses : l\'application cherche le prix des heures creuses à ne pas dépasser, donc le plus petit écart entre les deux.',
+    ideal: 'Quelle forme de tarif rembourse la batterie en s\'écartant le moins possible des prix du marché ? L\'application compare plusieurs plages, saisons et règles liées au prix spot, à facture inchangée sans batterie. Il lui faut ton tarif actuel et le prix de la batterie. Compte 10 à 30 secondes pour un an de données.',
   };
   function renderBatteryTariff() {
     const { mode } = testRaw;
@@ -530,28 +534,32 @@ function makePanel(panelEl) {
       : t ? `${tariffLabel(t).replace(/^./, (c) => c.toUpperCase())}.${t.kind === 'base' ? ' Le prix est le même à toute heure : une batterie ne peut rien y gagner, sauf en revendant au réseau. Essaie un autre tarif, ou le conseil.' : ''}`
         : 'Ton tarif n\'est pas encore renseigné : la simulation se fera au prix spot seulement.';
     bCurrentEl.hidden = mode !== 'current';
-    bCurrentEl.replaceChildren(...(t?.kind === 'hchp' ? [rangesStrip(t.ranges)] : []));
-    bTestEl.hidden = mode === 'current';
+    bCurrentEl.replaceChildren(...(t?.kind === 'hchp' ? [rangesStrip(t.ranges)] : t?.kind === 'rules' ? [tariffDetail(t)] : []));
+    bTestEl.hidden = mode === 'current' || mode === 'ideal';
     testForm.show(mode === 'advice' ? ['hp', 'ranges'] : null);
-    bEditBtn.hidden = mode !== 'current';
+    bEditBtn.hidden = mode !== 'current' && !(mode === 'ideal' && !t);
     bEditBtn.textContent = t ? 'Modifier mon tarif' : 'Renseigner mon tarif';
-    bCopyBtn.hidden = mode === 'current' || !t;
-    bRunBtn.textContent = mode === 'advice' ? 'Chercher le tarif minimum' : 'Lancer la simulation';
-    bResult.hidden = mode === 'advice' || !state.battery;
+    bCopyBtn.hidden = mode === 'current' || mode === 'ideal' || !t;
+    bRunBtn.textContent = { advice: 'Chercher le tarif minimum', ideal: 'Chercher le tarif idéal' }[mode] ?? 'Lancer la simulation';
+    bResult.hidden = mode === 'advice' || mode === 'ideal' || !state.battery;
+    idealEl.hidden = mode !== 'ideal' || !state.ideal;
     adviceEl.hidden = mode !== 'advice' || !state.advice;
   }
   function setMode(mode) {
-    if (mode !== 'current' && !testRaw.kind) { saveTest(fromCurrent()); testForm.set(testRaw); }
+    if (mode !== 'current' && mode !== 'ideal' && !testRaw.kind) { saveTest(fromCurrent()); testForm.set(testRaw); }
     if (mode === 'advice' && !testRaw.hp && testRaw.base) { saveTest({ hp: testRaw.base }); testForm.set(testRaw); }
     saveTest({ mode });
     bStatus.textContent = '';
     renderBatteryTariff();
     scheduleUpdate();
   }
+  /** Reprend un tarif trouvé comme tarif à tester. */
+  function testTariff(t) { saveTest({ kind: 'rules', rules: t }); testForm.set(testRaw); setMode('other'); }
   for (const r of bModes) r.addEventListener('change', () => setMode(r.value));
   bEditBtn.addEventListener('click', () => { showView('prix'); window.scrollTo(0, 0); });
   bCopyBtn.addEventListener('click', () => { saveTest(fromCurrent()); testForm.set(testRaw); renderBatteryTariff(); scheduleUpdate(); });
   const adviceEl = panelEl.querySelector('[data-battery-advice]');
+  const idealEl = panelEl.querySelector('[data-battery-ideal]');
   renderBatteryTariff();
   const saved = store.get(BATTERY_KEY, {});
   for (const [k, v] of Object.entries(saved)) {
@@ -627,6 +635,7 @@ function makePanel(panelEl) {
   }
 
   function resetBattery() {
+    clearIdealPrice();
     state.battery = null;
     clearRuns();
     delete bForm.dataset.coverageFor; // couverture recalculée quand les prix arrivent
@@ -647,14 +656,15 @@ function makePanel(panelEl) {
   // appareil (durée estimée d'après le dernier calcul) ; sinon une barre propose de le lancer ou d'attendre.
   const AUTO_MS = 2000;
   const updateBar = panelEl.querySelector('[data-battery-update]');
-  const speed = {}; // durée mesurée (ms) par unité de travail, pour chaque calcul : tariff, spot, advice
-  const runKeys = {}; // réglages du dernier résultat affiché : { sim, advice }
+  const speed = {}; // durée mesurée (ms) par unité de travail, pour chaque calcul : tariff, spot, advice, ideal
+  const runKeys = {}; // réglages du dernier résultat affiché : { sim, advice, ideal }
   let laterKey = null; // réglages pour lesquels l'utilisateur a choisi « Plus tard »
   let running = false; let updateTimer = 0;
   function clearRuns() {
-    delete runKeys.sim; delete runKeys.advice;
+    delete runKeys.sim; delete runKeys.advice; delete runKeys.ideal;
     laterKey = null;
-    state.advice = null;
+    state.advice = null; state.ideal = null;
+    idealEl.hidden = true;
     updateBar.hidden = true;
     adviceEl.hidden = true;
   }
@@ -675,7 +685,11 @@ function makePanel(panelEl) {
     const base = JSON.stringify([physical, period]);
     let tariff = null; let error = '';
     if (mode === 'current') tariff = currentTariff();
-    else if (advice) {
+    else if (mode === 'ideal') {
+      tariff = currentTariff();
+      if (!tariff) error = 'Renseigne d\'abord ton tarif actuel (onglet Prix) : le tarif idéal garde la même facture sans batterie.';
+      else if (!batteryPrice) error = 'Indique le prix de la batterie installée : le tarif idéal est celui qui la rembourse.';
+    } else if (advice) {
       tariff = toTariff({ ...testRaw, kind: 'hchp', hc: testRaw.hp });
       if (!tariff) error = 'Indique le prix des heures pleines et les plages d\'heures creuses.';
     } else {
@@ -687,14 +701,16 @@ function makePanel(panelEl) {
     else if (!(params.socMin >= 0 && params.socMax <= 1 && params.socMax > params.socMin)) error = 'La charge maxi doit dépasser la charge mini.';
     else if (params.exportPrice < 0 || params.exportFee < 0) error = 'Le prix de revente et la commission ne peuvent pas être négatifs.';
     const keys = { spot: base, tariff: tariff && JSON.stringify([base, tariff]), advice: JSON.stringify([base, tariff, batteryPrice]) };
-    return { mode, kind: advice ? 'advice' : 'sim', params, tariff, error, keys, key: advice ? keys.advice : JSON.stringify([keys.spot, keys.tariff, mode]) };
+    const kind = advice || mode === 'ideal' ? mode : 'sim';
+    return { mode, kind, params, tariff, error, keys, key: kind !== 'sim' ? keys.advice : JSON.stringify([keys.spot, keys.tariff, mode]) };
   }
   /** Calculs à refaire pour cette demande : ceux dont les réglages n'ont pas changé sont repris. */
-  const todo = (req) => (req.kind === 'advice' ? ['advice']
+  const todo = (req) => (req.kind !== 'sim' ? [req.kind]
     : ['tariff', 'spot'].filter((k) => req.keys[k] && !(state.battery && state.battery.keys[k] === req.keys[k])));
   /** Durée attendue de la demande (ms), Infinity si rien ne permet de l'estimer. */
   function expectedMs(points, req) {
     const units = workUnits(points, req);
+    if (req.kind === 'ideal') return (speed.ideal ?? Infinity) * units;
     if (req.kind !== 'advice') return todo(req).reduce((sum, k) => sum + (speed[k] ?? Infinity) * units, 0);
     if (!req.params.batteryPrice) return 0; // seul le premier seuil est donné, sans simulation
     return (speed.advice ?? (speed.tariff ?? Infinity) * 8) * units; // sinon environ 8 simulations sur la garantie
@@ -746,13 +762,13 @@ function makePanel(panelEl) {
     bRunBtn.disabled = true;
     setBStatus('Calcul en cours…');
     try {
-      const pts = attachTariff(points, tariff).map(({ t, v, p, tp }) => ({ t, v, p, tp }));
+      const pts = attachTariff(points, tariff).map(({ t, v, p, l, pl, tp }) => ({ t, v, p, l, pl, tp }));
       const jobsTodo = todo(req);
       const results = {};
       for (const [k, name] of jobsTodo.entries()) {
         const started = performance.now();
         results[name] = await runInWorker({
-          kind: name === 'advice' ? 'advice' : 'run', points: pts, tariff,
+          kind: { advice: 'advice', ideal: 'payback' }[name] ?? 'run', points: pts, tariff,
           params: name === 'spot' ? params : { ...params, pricing: 'tariff' },
         }, (p) => { if (state.points === source) setBStatus(`Calcul en cours… ${fmt(((k + p) / jobsTodo.length) * 100)} %`); });
         if (name !== 'advice' || params.batteryPrice) speed[name] = (performance.now() - started) / workUnits(points, req);
@@ -763,6 +779,16 @@ function makePanel(panelEl) {
       if (req.kind === 'advice') {
         state.advice = { ...results.advice, params, days, points: pts };
         renderAdvice();
+        setBStatus(`Recherche terminée sur ${days} jours.`);
+      } else if (req.kind === 'ideal') {
+        state.ideal = results.ideal;
+        renderPayback(idealEl, state.ideal, { days, usual: exportLabel(params) }, async (t) => {
+          if (running) return;
+          testTariff(t);
+          bViewEl.value = 'tariff';
+          await runBattery();
+          bResult.scrollIntoView({ block: 'start' });
+        });
         setBStatus(`Recherche terminée sur ${days} jours.`);
       } else {
         const life = results.spot ?? state.battery.life;
@@ -816,7 +842,7 @@ function makePanel(panelEl) {
   function renderBattery(width) {
     batteryEl.hidden = !state.priced;
     if (!state.battery) return;
-    bResult.hidden = testRaw.mode === 'advice';
+    bResult.hidden = testRaw.mode === 'advice' || testRaw.mode === 'ideal';
     const { life, tariffLife, tariff, tariffName, params } = state.battery;
     renderUsed();
     panelEl.querySelector('[data-export-legend]').textContent = `décharge (consommation évitée${params.exportMode === 'none' ? '' : ' ou revente'})`;
@@ -871,7 +897,7 @@ function makePanel(panelEl) {
     const strong = document.createElement('strong');
     strong.textContent = !b.tariff ? 'prix spot seulement' : b.mode === 'other' ? 'tarif testé' : 'ton tarif actuel';
     el.replaceChildren('Calculé avec : ', strong, `${b.tariff ? `, ${tariffLabel(b.tariff)}` : ''} ; batterie de ${b.params.capacityKWh.toLocaleString('fr-FR')} kWh, ${exportLabel(b.params)}.`);
-    const stale = testRaw.mode !== 'advice' && runKeys.sim !== batteryRequest().key;
+    const stale = testRaw.mode !== 'advice' && testRaw.mode !== 'ideal' && runKeys.sim !== batteryRequest().key;
     el.classList.toggle('stale', stale);
     if (stale) el.append(' Les réglages ont changé depuis.');
   }
@@ -941,7 +967,7 @@ function makePanel(panelEl) {
     const now = currentTariff();
     const note = document.createElement('p');
     note.className = 'market-note';
-    const nowText = !now ? '' : now.kind === 'base' ? 'Ton tarif actuel a un prix unique : une batterie n\'y rapporte rien, sauf en revendant au réseau. '
+    const nowText = !now || now.kind === 'rules' ? '' : now.kind === 'base' ? 'Ton tarif actuel a un prix unique : une batterie n\'y rapporte rien, sauf en revendant au réseau. '
       : `Ton tarif actuel a ${euroKWh(Math.abs(now.hp - now.hc))} d'écart : ${now.hc < gainThreshold(now.hp, a.params) ? 'c\'est assez pour que la batterie commence à rapporter' : 'pas assez pour que la batterie rapporte'}. `;
     note.textContent = `${nowText}Calcul sur ${a.days} jours de ta consommation${a.days < 360 ? ', étendus à une année' : ''}, ${exportLabel(a.params)}, avec ${fmt(hcMinutesPerDay(a.ranges) / 60, 1)} h d'heures creuses par jour. Compare aussi la facture totale : un tarif favorable à la batterie peut coûter plus cher sur le reste, ou sur l'abonnement.`;
     adviceEl.replaceChildren(grid, note);
@@ -967,6 +993,33 @@ function makePanel(panelEl) {
     return summarizeTariff(attachTariff(state.priced.filter((x) => x.p != null), tariff), tariff);
   }
 
+  // Tarif idéal pour la consommation : la facture la plus basse, à coût fixe par kWh donné
+  const idealPriceEl = panelEl.querySelector('[data-ideal-price]');
+  const idealRunBtn = idealPriceEl.querySelector('[data-ideal-run]');
+  const idealFixedEl = idealPriceEl.querySelector('[data-ideal-fixed]');
+  const setIdealStatus = (text, kind = '') => { const s = idealPriceEl.querySelector('[data-ideal-status]'); s.textContent = text; s.dataset.kind = kind; };
+  function clearIdealPrice() { state.idealId = (state.idealId ?? 0) + 1; idealPriceEl.querySelector('[data-ideal-result]').replaceChildren(); setIdealStatus(''); }
+  idealFixedEl.addEventListener('input', clearIdealPrice);
+  idealRunBtn.addEventListener('click', async () => {
+    clearIdealPrice();
+    const id = state.idealId;
+    const tariff = currentTariff();
+    const text = idealFixedEl.value.trim();
+    const fixed = text ? numIn(idealFixedEl) : null;
+    const points = (state.priced ?? []).filter((x) => x.p != null).map(({ t, v, p, l, pl }) => ({ t, v, p, l, pl }));
+    if (text && fixed == null) { setIdealStatus('Le montant est illisible (ex. 0,10).', 'error'); return; }
+    if (fixed == null && !tariff) { setIdealStatus('Saisis « Mon tarif », en haut de cet onglet, ou le montant ci-dessus.', 'error'); return; }
+    if (points.length < 48) { setIdealStatus('Il faut au moins un jour de mesures avec des prix de marché.', 'error'); return; }
+    idealRunBtn.disabled = true;
+    setIdealStatus('Calcul en cours…');
+    try {
+      const r = await runInWorker({ kind: 'cheapest', points, tariff, fixed });
+      if (id !== state.idealId) return; // tarif, montant ou mesures changés entre-temps
+      setIdealStatus('');
+      renderCheapest(idealPriceEl.querySelector('[data-ideal-result]'), r, r.current, (t) => { testTariff(t); showView('batterie'); window.scrollTo(0, 0); });
+    } catch (err) { if (id === state.idealId) setIdealStatus(`Erreur de calcul : ${err.message}`, 'error'); } finally { idealRunBtn.disabled = false; }
+  });
+
   function renderOffer(m, t) {
     const c = t && compareOffer(m, t.avgPrice);
     if (!c) {
@@ -977,12 +1030,14 @@ function makePanel(panelEl) {
     const tariff = currentTariff();
     const detail = hchp
       ? `HP ${fmt(t.hpKWh, 1)} kWh × ${fmt(tariff.hp, 4)} € + HC ${fmt(t.hcKWh, 1)} kWh × ${fmt(tariff.hc, 4)} €`
-      : `${fmt(t.energyKWh, 1)} kWh × ${fmt(tariff.base, 4)} €`;
+      : t.byRule ? `${t.byRule.length} prix` : `${fmt(t.energyKWh, 1)} kWh × ${fmt(tariff.base, 4)} €`;
+    const byRule = (t.byRule ?? []).filter((r) => r.kwh > 0);
     const captured = hchp && t.capturedHc != null && t.capturedHp != null ? `
       <tr><td>Ton prix capté spot en heures creuses</td><td>${fmt(t.capturedHc)} €/MWh</td></tr>
       <tr><td>Ton prix capté spot en heures pleines</td><td>${fmt(t.capturedHp)} €/MWh</td></tr>` : '';
     offerResultEl.innerHTML = `<table>
       ${hchp ? `<tr><td>Consommation en heures creuses</td><td>${fmt(t.hcShare * 100)} % (${fmt(t.hcKWh, 1)} kWh)</td></tr>` : ''}
+      ${byRule.map(() => '<tr><td data-rule></td><td></td></tr>').join('')}
       <tr><td>Coût au prix de gros (énergie seule)</td><td>${fmt(c.spotCost, 2)} €</td></tr>
       <tr><td>Coût à mon tarif (${detail})</td><td>${fmt(t.cost, 2)} €</td></tr>
       <tr><td>Prix moyen payé à mon tarif</td><td>${fmt(t.avgPrice, 4)} €/kWh</td></tr>
@@ -991,6 +1046,11 @@ function makePanel(panelEl) {
     </table>
     <p>L'écart couvre l'acheminement (TURPE), les taxes, les coûts et la marge du fournisseur : il ne mesure pas une économie possible. Seul l'abonnement n'est pas compté.${captured
       ? ' Le prix capté spot par plage dit si tes heures creuses tombent vraiment sur les heures où le marché est bon marché.' : ''}</p>`;
+    offerResultEl.querySelectorAll('[data-rule]').forEach((td, i) => { // noms saisis par l'utilisateur : en texte
+      const r = byRule[i];
+      td.textContent = `${r.label} : ${fmt(r.kwh, 1)} kWh à ${fmt(r.cost / r.kwh, 4)} €`;
+      td.nextElementSibling.textContent = `${fmt(r.cost, 2)} €`;
+    });
   }
 
   /** Charge les prix couvrant les mesures (fictifs pour les données d'exemple), puis redessine. */
@@ -1241,6 +1301,7 @@ function makePanel(panelEl) {
     syncThreshold(value) { setThreshold(value); if (state.tension) renderTension(chartWidth()); },
     /** Le tarif actuel a changé : prix, simulation de batterie. */
     syncTariff() {
+      clearIdealPrice();
       renderBatteryTariff();
       scheduleUpdate();
       if (!state.priced) return;
