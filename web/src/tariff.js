@@ -3,12 +3,14 @@
 //
 // Tarif : { kind: 'base' | 'hchp', base, hp, hc } en €/kWh TTC, et ranges : plages d'heures creuses
 // [[début, fin], …] en minutes depuis minuit (heure murale), une plage peut passer minuit (22 h – 6 h).
-// Les mêmes plages s'appliquent tous les jours.
+// Les mêmes plages s'appliquent tous les jours. Au-delà (plusieurs prix, saisons, couleurs, prix spot), un tarif
+// { kind: 'rules', … } est décrit et calculé dans tariff-rules.js ; les fonctions ci-dessous acceptent les trois.
 //
 // Conventions (cf. data.js) : mesures horodatées en FIN d'intervalle (heure murale stockée en UTC).
 // Une mesure à cheval sur une limite HC / HP est valorisée au prorata des minutes de chaque plage.
 
 import { stepMinutes } from './data.js';
+import { attachRules, normalizeRules, sumByRule } from './tariff-rules.js';
 
 export const DEFAULT_RANGES = '22:00-06:00';
 
@@ -60,10 +62,11 @@ export function hcSegments(ranges) {
 
 /**
  * Tarif complet et cohérent à partir des champs saisis, ou null s'il manque un prix ou une plage.
- * Entrée : { kind, base, hp, hc, ranges (texte) } ; prix en €/kWh (nombres > 0).
+ * Entrée : { kind, base, hp, hc, ranges (texte) } ; prix en €/kWh (nombres > 0) ; ou un tarif à règles.
  */
 export function normalizeTariff(raw) {
   if (!raw) return null;
+  if (raw.kind === 'rules') return normalizeRules(raw);
   const ok = (v) => Number.isFinite(v) && v > 0;
   if (raw.kind === 'hchp') {
     const ranges = parseRanges(raw.ranges);
@@ -78,6 +81,7 @@ export function normalizeTariff(raw) {
  */
 export function attachTariff(points, tariff) {
   if (!tariff) return points.map((pt) => ({ ...pt, tp: null, hc: 0 }));
+  if (tariff.kind === 'rules') return attachRules(points, tariff);
   if (tariff.kind === 'base') return points.map((pt) => ({ ...pt, tp: tariff.base, hc: 0 }));
   const step = stepMinutes(points);
   const mask = hcMask(tariff.ranges);
@@ -120,5 +124,6 @@ export function summarizeTariff(points, tariff) {
     hpCost: cost - hcCost,
     capturedHc: hcSpotKWh > 0 ? hcSpot / hcSpotKWh : null, // €/MWh
     capturedHp: hpSpotKWh > 0 ? hpSpot / hpSpotKWh : null,
+    ...(tariff.kind === 'rules' ? { byRule: sumByRule(points, tariff) } : {}),
   };
 }
