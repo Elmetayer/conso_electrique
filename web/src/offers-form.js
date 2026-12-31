@@ -1,16 +1,18 @@
 // Bloc « Offres du marché » de l'onglet Prix : offres classées par facture annuelle, chargées à la demande.
-import { fetchOffers, offerCondition, offerPowers, rankOffers, yearlyUse } from './offers.js';
+import { SOBRY, rulesOffers } from './offers-rules.js';
+import { fetchOffers, fetchTempo, offerCondition, offerPowers, rankOffers, yearlyUse } from './offers.js';
 
+const frDate = (iso) => iso.split('-').reverse().join('/');
 const HTML = `
   <h3>Offres du marché</h3>
-  <p class="market-note">Combien paierais-tu par an avec les offres vendues aujourd'hui, abonnement et taxes compris, pour la même consommation ? Options base et heures creuses / heures pleines. <a href="docs.html#offres">Comment est-ce calculé ?</a></p>
+  <p class="market-note">Combien paierais-tu par an avec les offres vendues aujourd'hui, abonnement et taxes compris, pour la même consommation ? Options base, heures creuses, Tempo et prix dynamique. <a href="docs.html#offres">Comment est-ce calculé ?</a></p>
   <button type="button" class="ghost small" data-load>Afficher les offres</button>
   <p class="market-note" data-status role="status"></p>
   <div data-body hidden>
     <div class="inline-controls">
       <label class="inline">Puissance souscrite <select data-kva></select></label>
       <label class="inline">Option <select data-option>
-        <option value="all">toutes</option><option value="base">base</option><option value="hchp">heures creuses</option>
+        <option value="all">toutes</option><option value="base">base</option><option value="hchp">heures creuses</option><option value="rules">Tempo et dynamique</option>
       </select></label>
       <label class="inline"><input type="checkbox" data-special /> Offres à conditions (véhicule électrique, solaire, week-end)</label>
     </div>
@@ -21,7 +23,7 @@ const HTML = `
     </table></div>
     <button type="button" class="ghost small" data-more></button>
     <details data-others hidden><summary></summary><p class="market-note"></p></details>
-    <p class="market-note">Source : <a href="https://comparateur-offres.energie-info.fr" rel="noopener">comparateur d'offres du Médiateur national de l'énergie</a> (energie-info.fr), relevé du <span data-date></span>, <a href="https://www.data.gouv.fr/datasets/6b01ea35f8ef12cde1145907" rel="noopener">publié par Boncourant</a> (<a href="https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf" rel="noopener">Licence Ouverte 2.0</a>). Tarif réglementé : <a href="https://www.data.gouv.fr/datasets/historique-des-tarifs-reglementes-de-vente-delectricite-pour-les-consommateurs-residentiels" rel="noopener">Commission de régulation de l'énergie (CRE)</a>. Liste non exhaustive. Le relevé ne dit pas si un prix est fixe ou révisable : vérifie-le, avec le prix, chez le fournisseur avant de souscrire.</p>
+    <p class="market-note">Source : <a href="https://comparateur-offres.energie-info.fr" rel="noopener">comparateur d'offres du Médiateur national de l'énergie</a> (energie-info.fr), relevé du <span data-date></span>, <a href="https://www.data.gouv.fr/datasets/6b01ea35f8ef12cde1145907" rel="noopener">publié par Boncourant</a> (<a href="https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf" rel="noopener">Licence Ouverte 2.0</a>). Couleurs et prix Tempo : RTE et CRE, via <a href="https://jourtempo.fr" rel="noopener">Jour Tempo</a> (Licence Ouverte 2.0)<span data-tempo-date></span>. Prix dynamique : <a href="${SOBRY.url}" rel="noopener">grille Sobry</a> du ${frDate(SOBRY.effet)}, recopiée à la main. Tarif réglementé : <a href="https://www.data.gouv.fr/datasets/historique-des-tarifs-reglementes-de-vente-delectricite-pour-les-consommateurs-residentiels" rel="noopener">Commission de régulation de l'énergie (CRE)</a>. Liste non exhaustive. Le relevé ne dit pas si un prix est fixe ou révisable : vérifie-le, avec le prix, chez le fournisseur avant de souscrire.</p>
   </div>`;
 const SHORT = 8;
 const fmt = (n, d = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -34,15 +36,15 @@ const node = (tag, text, className = '') => { const e = document.createElement(t
 export function mountOffers(el, { getPoints, getRanges, kva, onKva, onTest }) {
   el.innerHTML = HTML;
   const $ = (name) => el.querySelector(`[data-${name}]`);
-  let data = null; let all = false;
+  let data = null; let tempo = null; let all = false;
 
   function row(o, ranges) {
     const tr = document.createElement('tr');
     const name = node('td', '');
     name.append(node('strong', o.f), document.createElement('br'),
-      node('small', [o.o, o.opt === 'base' ? 'base' : 'HC/HP', o.type, o.vert ? 'offre verte' : '', offerCondition(o)].filter(Boolean).join(' · ')));
+      node('small', [o.o, { base: 'base', hchp: 'HC/HP' }[o.opt], o.detail, o.type, o.vert ? 'offre verte' : '', offerCondition(o)].filter(Boolean).join(' · ')));
     const gap = o.gap == null ? '–' : Math.abs(o.gap) < 0.5 ? 'identique' : `${o.gap < 0 ? '−' : '+'} ${fmt(Math.abs(o.gap))} €`;
-    name.append(document.createElement('br'), node('small', `${o.opt === 'base' ? `${fmt(o.base, 4)} €/kWh` : `HP ${fmt(o.hp, 4)} €, HC ${fmt(o.hc, 4)} €`} ; ${fmt(o.abo, 2)} €/mois`, 'muted'));
+    name.append(document.createElement('br'), node('small', `${o.avg != null ? `${fmt(o.avg, 4)} €/kWh en moyenne pour toi` : o.opt === 'base' ? `${fmt(o.base, 4)} €/kWh` : `HP ${fmt(o.hp, 4)} €, HC ${fmt(o.hc, 4)} €`} ; ${fmt(o.abo, 2)} €/mois`, 'muted'));
     const btn = node('button', 'Simuler', 'ghost small');
     btn.type = 'button';
     btn.title = 'Simuler une batterie avec cette offre';
@@ -59,25 +61,26 @@ export function mountOffers(el, { getPoints, getRanges, kva, onKva, onTest }) {
     const { ranges, own } = getRanges();
     const use = yearlyUse(points, ranges);
     if (!use) return;
-    const { offers } = rankOffers(data, { kva: Number($('kva').value), use, option: $('option').value, special: $('special').checked });
+    const extra = rulesOffers(data, tempo, { kva: Number($('kva').value), ranges, points });
+    const { offers } = rankOffers(data, { kva: Number($('kva').value), use, extra, option: $('option').value, special: $('special').checked });
     el.querySelector('tbody').replaceChildren(...(all ? offers : offers.slice(0, SHORT)).map((o) => row(o, ranges)));
     $('more').hidden = offers.length <= SHORT;
     $('more').textContent = all ? 'Réduire la liste' : `Voir les ${offers.length} offres`;
     $('note').textContent = `Sur ${fmt(use.kwh)} kWh par an, dont ${fmt(use.hcShare * 100)} % en heures creuses${own ? '' : ' (22 h – 6 h par défaut : indique les tiennes dans « Mon tarif », option heures creuses)'}.`
-      + (use.days < 360 ? ` Estimation étendue à une année à partir de ${fmt(use.days)} jours : une période d'hiver ou d'été la fausse nettement si tu te chauffes à l'électricité.` : '');
-    const others = data.autres ?? [];
+      + (use.days < 360 ? ` Estimation étendue à une année à partir de ${fmt(use.days)} jours : une période d'hiver ou d'été la fausse nettement si tu te chauffes à l'électricité, et surtout pour Tempo, dont les jours chers tombent en hiver.` : '');
+    const others = (data.autres ?? []).filter((o) => !extra.some((e) => e.f === o.f && e.o === o.o));
     $('others').hidden = !others.length;
-    $('others').firstElementChild.textContent = `${others.length} offres non comparées (Tempo, week-end, saisons…)`;
+    $('others').firstElementChild.textContent = `${others.length} offres non comparées (week-end, saisons…)`;
     $('others').lastElementChild.textContent = `Le relevé n'en donne pas le prix, souvent parce qu'il change selon le jour ou la saison : ${others.map((o) => `${o.f} ${o.o}`).join(' ; ')}.`;
-    const [y, m, d] = data.releve.split('-');
-    $('date').textContent = `${d}/${m}/${y}`;
+    $('date').textContent = frDate(data.releve);
+    $('tempo-date').textContent = tempo ? `, barème du ${frDate(tempo.effet)}` : ' : indisponibles pour le moment';
   }
 
   $('load').addEventListener('click', async () => {
     $('load').disabled = true;
     $('status').textContent = 'Chargement des offres…';
     try {
-      data = await fetchOffers();
+      [data, tempo] = await Promise.all([fetchOffers(), fetchTempo()]);
       const powers = offerPowers(data);
       $('kva').replaceChildren(...powers.map((p) => new Option(`${p} kVA`, String(p))));
       $('kva').value = String(powers.includes(kva()) ? kva() : powers.includes(6) ? 6 : powers[0]);

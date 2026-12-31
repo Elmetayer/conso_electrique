@@ -2,14 +2,16 @@ name: Relevé des offres d'électricité
 
 # Copie chaque semaine le dernier relevé des offres pour les particuliers (comparateur du Médiateur
 # national de l'énergie, publié par Boncourant sous Licence Ouverte 2.0) dans offres/particuliers.json
-# de la branche « donnees », que l'application lit directement. Aucun secret nécessaire.
+# de la branche « donnees », que l'application lit directement. Copie aussi chaque jour les couleurs et
+# le barème Tempo (Jour Tempo, Licence Ouverte 2.0) dans offres/tempo.json. Aucun secret nécessaire.
 
 on:
   schedule:
-    - cron: '41 5 * * 1' # le lundi matin : le relevé source date de la fin de semaine
+    - cron: '41 5 * * 1' # le lundi matin, offres et Tempo : le relevé des offres date de la fin de semaine
+    - cron: '41 5 * * 0,2-6' # les autres jours, Tempo seulement : la couleur des jours change chaque jour
   push:
     branches: [master]
-    paths: [server/offres_archive.py, .github/workflows/offres.yml]
+    paths: [server/offres_archive.py, server/tempo_archive.py, .github/workflows/offres.yml]
   workflow_dispatch:
 
 permissions:
@@ -32,9 +34,15 @@ jobs:
         run: |
           git fetch --depth=1 origin donnees
           git worktree add -B donnees data origin/donnees
+      - name: Copier les couleurs et les prix Tempo
+        id: tempo
+        continue-on-error: true # une panne de Jour Tempo n'empêche pas de copier les offres
+        run: python server/tempo_archive.py --out data/offres/tempo.json
       - name: Récupérer le dernier relevé
+        if: github.event.schedule != '41 5 * * 0,2-6'
         run: python server/offres_archive.py --out data/offres/particuliers.json
       - name: Publier dans la branche donnees
+        if: ${{ !cancelled() }} # ce qui a pu être copié est publié, même si l'autre source est en panne
         working-directory: data
         run: |
           git add -A
@@ -43,5 +51,8 @@ jobs:
             exit 0
           fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "Offres d'électricité : relevé copié le $(date -u +%Y-%m-%d)"
+            commit -q -m "Offres d'électricité et Tempo : copie du $(date -u +%Y-%m-%d)"
           git push origin donnees
+      - name: Signaler une panne Tempo
+        if: steps.tempo.outcome == 'failure'
+        run: exit 1
