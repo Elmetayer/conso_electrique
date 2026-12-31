@@ -13,8 +13,10 @@ import { coverageFlows, explainStrategy, gainThreshold, paybackYears, periodCove
 import { attachCo2, demoCo2, fetchCo2, summarizeCo2 } from './co2.js';
 import { CLOSE_MIN, comparePeaks, fetchNationalLoad, fmtDuration } from './peak.js';
 import { DEFAULT_THRESHOLD, attachTension, demoTension, fetchEcowatt, fetchImbalance, monthsBetween, summarizeTension, tensionState, thresholdMax, topTension } from './tension.js';
-import { attachTariff, formatRanges, hcMinutesPerDay, normalizeTariff, summarizeTariff } from './tariff.js';
+import { DEFAULT_RANGES, attachTariff, formatRanges, hcMinutesPerDay, normalizeTariff, parseRanges, summarizeTariff } from './tariff.js';
 import { mountTariffForm, rangesStrip } from './tariff-form.js';
+import { mountOffers } from './offers-form.js';
+import { offerTariff } from './offers.js';
 import { attachPrices, capturedBy, capturedUnit, compareOffer, demoLoads, demoPrices, fetchDayAhead, parseEuro, pointsIn, priceRange, summarizeMarket, weekWindows } from './prices.js';
 
 const CAP_OPTIONS = [3, 6, 9, 12, 15, 18, 24, 30, 36];
@@ -24,6 +26,7 @@ const VIEW_KEY = 'optiwatt.vue'; // dernier onglet ouvert
 const OFFER_KEY = 'optiwatt.offre'; // ancien prix unique du kWh (repris comme tarif base)
 const TEST_KEY = 'optiwatt.tarif-teste'; // simulation de batterie : { mode, kind, base, hp, hc, ranges }
 const TARIFF_KEY = 'optiwatt.tarif'; // tarif saisi : { kind, base, hp, hc, ranges } (textes)
+const KVA_KEY = 'optiwatt.puissance'; // puissance souscrite (kVA) choisie pour comparer les offres
 const TENSION_SORT_KEY = 'optiwatt.tri-tension'; // classement du tableau des demi-heures en tension
 const THRESHOLD_KEY = 'optiwatt.seuil'; // seuil de déficit (MW) de la section Tension réseau
 const COMPARE_VIEW_KEY = 'optiwatt.vue-comparaison'; // vue de la comparaison de deux PRM (side, delta, profile)
@@ -312,6 +315,25 @@ function makePanel(panelEl) {
     onChange(raw) { store.set(TARIFF_KEY, raw); panel.syncTariff(); },
   });
   tariffForm.set(tariffRaw());
+  const offers = mountOffers(panelEl.querySelector('[data-offers]'), {
+    getPoints: () => state.points,
+    /** Heures creuses du compteur : celles de mon tarif s'il est en heures creuses, sinon les plages par défaut. */
+    getRanges() {
+      const t = currentTariff();
+      return t?.kind === 'hchp' ? { ranges: t.ranges, own: true } : { ranges: parseRanges(DEFAULT_RANGES), own: false };
+    },
+    kva: () => store.get(KVA_KEY, 6),
+    onKva: (v) => store.set(KVA_KEY, v),
+    onTest(o, ranges) {
+      const t = offerTariff(o, ranges);
+      const text = (v) => (v == null ? '' : fmt(v, 4));
+      saveTest({ kind: t.kind, base: text(t.base), hp: text(t.hp), hc: text(t.hc), ranges: formatRanges(ranges) });
+      testForm.set(testRaw);
+      setMode('other');
+      showView('batterie');
+      window.scrollTo(0, 0);
+    },
+  });
 
   // ---------- Tension réseau (Ecowatt archivé + déséquilibre et prix des écarts via ENTSO-E + conso nationale éco2mix) ----------
   const tensionEl = panelEl.querySelector('[data-tension]');
@@ -1242,6 +1264,7 @@ function makePanel(panelEl) {
     /** Le tarif actuel a changé : prix, simulation de batterie. */
     syncTariff() {
       renderBatteryTariff();
+      offers.render();
       scheduleUpdate();
       if (!state.priced) return;
       const m = summarizeMarket(state.priced);
@@ -1283,6 +1306,7 @@ function makePanel(panelEl) {
       if (co2 && !state.co2 && !state.co2Error) loadCo2();
       renderCompare(width, { view, cap, agg, step, metric });
       decomposition.render();
+      offers.render();
       if (state.priced && !bForm.dataset.coverageFor) { bForm.dataset.coverageFor = '1'; renderCoverage(); }
       renderKpis(kpisEl, priceKpisEl, summarize(state.points), market, market && tariffSummary());
       syncEmpty();
