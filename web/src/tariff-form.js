@@ -1,5 +1,5 @@
 // Saisie d'un tarif : option, prix et plages d'heures creuses (une ligne par plage, avec la journée dessinée).
-// Même composant pour « Mon tarif » (onglet Prix) et pour le tarif testé (onglet Batterie).
+// Même composant pour « Mon tarif » (onglet Coût) et pour le tarif testé (onglet Batterie).
 // La valeur est un objet de textes { kind, base, hp, hc, ranges }, tel qu'il est gardé sur l'appareil ;
 // `rules` s'y ajoute pour un tarif à règles (cf. tariff-rules.js).
 import { mountRulesForm } from './rules-form.js';

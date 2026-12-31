@@ -19,7 +19,7 @@ function card({ name, value, note, tariff, open, badge, button, onPick }) {
 }
 const note = (text) => { const p = document.createElement('p'); p.className = 'market-note'; p.textContent = text; return p; };
 
-/** Onglet Prix : formes de tarif de la facture la plus basse à la plus haute. `current` : facture actuelle (€) ou null. */
+/** Onglet Coût : formes de tarif de la facture la plus basse à la plus haute. `current` : facture actuelle (€) ou null. */
 export function renderCheapest(el, { items, days, fixed }, current, onPick) {
   const year = (v) => (v / days) * 365;
   const ref = current ?? items.find((i) => i.id === 'base').cost;

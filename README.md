@@ -10,7 +10,7 @@ Visualisez la consommation de votre compteur Linky sous forme de heatmaps (jour 
 - **Décomposer la consommation** : retire du total des appareils mesurés (fichier de courbe de charge) et estime la part liée à la température du département (ODRÉ, complété par Open-Meteo pour les dernières semaines) ou à un autre signal.
 - **CO₂** : un choix sur la carte convertit la consommation en grammes de CO₂, selon l'intensité de la production française à chaque créneau (RTE éco2mix, lu directement sur ODRÉ).
 - **Heure du pic** : dans « Tension réseau », l'heure de votre pic de consommation comparée à celle du pic national (RTE éco2mix).
-- **Tarif idéal** : la forme de tarif (plages, saisons, jours chers, prix spot) qui donne la facture la plus basse dans « Prix », ou qui rembourse une batterie dans « Batterie » ; on peut aussi décrire son propre tarif à règles.
+- **Tarif idéal** : la forme de tarif (plages, saisons, jours chers, prix spot) qui donne la facture la plus basse dans « Coût de ma consommation », ou qui rembourse une batterie dans « Batterie » ; on peut aussi décrire son propre tarif à règles.
 - Pas de temps d'1 heure ou de 30 minutes (le plus fin, une case par mesure Linky), indicateurs (énergie, pic), plafond de puissance souscrite, export PNG / SVG / CSV, données d'exemple (`?demo`).
 
 ## Architecture
@@ -34,7 +34,7 @@ L'import de fichier n'utilise pas le relais : il est traité entièrement dans l
 
 **Un seul jeu de données à la fois :** le bloc de chargement (compteur ou fichier) se réduit à une ligne une fois les données affichées.
 
-**Cinq onglets, un à la fois :** Conso, Décomposer, Prix, Tension et Batterie (barre en bas de l'écran sur téléphone, en haut sur ordinateur). Les réglages de la carte sont dans Conso, où ils servent aussi à la comparaison de deux compteurs.
+**Cinq onglets, un à la fois :** Conso, Décomposer, Coût de ma consommation (« Prix » sur petit écran), Tension et Batterie (barre en bas de l'écran sur téléphone, en haut sur ordinateur). Les réglages de la carte sont dans Conso, où ils servent aussi à la comparaison de deux compteurs.
 
 **Passer de l'application à la documentation :** les mesures affichées ne vivent qu'en mémoire. `web/src/pages.js` ouvre donc `docs.html` et `algorithme.html` à la place de l'application, sans recharger la page, puis la réaffiche telle quelle. Actualiser la page efface toujours les mesures.
 

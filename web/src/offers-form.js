@@ -1,12 +1,12 @@
-// Bloc « Offres du marché » de l'onglet Prix : offres classées par facture annuelle, chargées à la demande.
+// Bloc « Offres du marché » dans « Mon tarif » (onglet « Coût de ma consommation ») : offres classées par facture annuelle, chargées à la demande.
 import { DYNAMIC_LIST, blankDynamic, rulesOffers } from './offers-rules.js';
 import { fetchDynamics, fetchOffers, fetchTempo, offerCondition, offerPowers, rankOffers, yearlyUse } from './offers.js';
 
 const frDate = (iso) => iso.split('-').reverse().join('/');
 const HTML = `
-  <h3>Offres du marché</h3>
+  <h4>Offres du marché</h4>
   <p class="market-note">Combien paierais-tu par an avec les offres vendues aujourd'hui, abonnement et taxes compris, pour la même consommation ? Options base, heures creuses et Tempo ; les offres à prix dynamique se saisissent à la main, sous la liste. <a href="docs.html#offres">Comment est-ce calculé ?</a></p>
-  <button type="button" class="ghost small" data-load>Afficher les offres</button>
+  <button type="button" class="ghost small" data-load aria-expanded="false">Afficher les offres</button>
   <p class="market-note" data-status role="status"></p>
   <div data-body hidden>
     <div class="inline-controls">
@@ -98,7 +98,13 @@ export function mountOffers(el, { getPoints, getRanges, kva, onKva, onTest, onMa
     $('tempo-date').textContent = tempo ? `, barème du ${frDate(tempo.effet)}` : ' : indisponibles pour le moment';
   }
 
+  function toggle(open) {
+    $('body').hidden = !open;
+    $('load').textContent = open ? 'Masquer les offres' : 'Afficher les offres';
+    $('load').setAttribute('aria-expanded', String(open));
+  }
   $('load').addEventListener('click', async () => {
+    if (data) { toggle($('body').hidden); return; }
     $('load').disabled = true;
     $('status').textContent = 'Chargement des offres…';
     try {
@@ -109,8 +115,7 @@ export function mountOffers(el, { getPoints, getRanges, kva, onKva, onTest, onMa
       const powers = offerPowers(data);
       $('kva').replaceChildren(...powers.map((p) => new Option(`${p} kVA`, String(p))));
       $('kva').value = String(powers.includes(kva()) ? kva() : powers.includes(6) ? 6 : powers[0]);
-      $('load').hidden = true;
-      $('body').hidden = false;
+      toggle(true);
       $('status').textContent = '';
       render();
     } catch (err) {
