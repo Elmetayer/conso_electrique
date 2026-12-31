@@ -9,7 +9,7 @@ import { bindFileImport } from './import-form.js';
 import { mountDecompose } from './decompose-form.js';
 import { keepAppAcrossPages } from './pages.js';
 import { compareProfile, comparePoints, demoPointsB } from './compare.js';
-import { coverageFlows, explainStrategy, paybackYears, periodCoverage, pointsBetween } from './battery.js';
+import { coverageFlows, explainStrategy, gainThreshold, paybackYears, periodCoverage, pointsBetween } from './battery.js';
 import { attachCo2, demoCo2, fetchCo2, summarizeCo2 } from './co2.js';
 import { CLOSE_MIN, comparePeaks, fetchNationalLoad, fmtDuration } from './peak.js';
 import { DEFAULT_THRESHOLD, attachTension, demoTension, fetchEcowatt, fetchImbalance, monthsBetween, summarizeTension, tensionState, thresholdMax, topTension } from './tension.js';
@@ -527,7 +527,7 @@ function makePanel(panelEl) {
     const t = currentTariff();
     for (const r of bModes) r.checked = r.value === mode;
     panelEl.querySelector('[data-bmode-note]').textContent = mode !== 'current' ? MODE_NOTES[mode]
-      : t ? `${tariffLabel(t).replace(/^./, (c) => c.toUpperCase())}.${t.kind === 'base' ? ' Le prix est le même à toute heure : une batterie ne peut rien y gagner. Essaie un autre tarif, ou le conseil.' : ''}`
+      : t ? `${tariffLabel(t).replace(/^./, (c) => c.toUpperCase())}.${t.kind === 'base' ? ' Le prix est le même à toute heure : une batterie ne peut rien y gagner, sauf en revendant au réseau. Essaie un autre tarif, ou le conseil.' : ''}`
         : 'Ton tarif n\'est pas encore renseigné : la simulation se fera au prix spot seulement.';
     bCurrentEl.hidden = mode !== 'current';
     bCurrentEl.replaceChildren(...(t?.kind === 'hchp' ? [rangesStrip(t.ranges)] : []));
@@ -559,9 +559,27 @@ function makePanel(panelEl) {
     if (!el || k === 'from' || k === 'to') continue;
     if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
   }
+  if (saved.allowExport && !saved.exportMode) bForm.elements.exportMode.value = 'slot'; // ancienne case « Réinjecter au réseau »
+  const EXPORT_NOTES = {
+    none: 'La batterie ne couvre que ta consommation, rien n\'est revendu. C\'est le cas le plus courant sans panneaux solaires.',
+    fixed: 'Chaque kWh revendu est payé ce prix. Au départ : 0,011 €/kWh, le tarif d\'obligation d\'achat du surplus solaire (HT, demandes depuis le 5 juin 2026).',
+    spot: 'Chaque kWh revendu est payé au prix de gros du créneau, moins ce que garde l\'acheteur. La commission de départ est un ordre de grandeur, à remplacer par celle de ton contrat.',
+    slot: 'Chaque kWh revendu est payé autant qu\'il coûte à l\'achat au même moment. C\'est très optimiste : aucun contrat courant ne le propose, à prendre comme un maximum.',
+  };
+  function renderExport() {
+    const mode = bForm.elements.exportMode.value;
+    for (const el of bForm.querySelectorAll('[data-export]')) el.hidden = el.dataset.export !== mode;
+    panelEl.querySelector('[data-export-note]').textContent = EXPORT_NOTES[mode]
+      + (mode === 'none' ? '' : ' Attention : ici, l\'énergie de la batterie vient du réseau, et l\'obligation d\'achat la refuse. Vérifie que ton contrat accepte de la racheter.');
+  }
+  renderExport();
+  /** Valorisation du surplus en quelques mots. */
+  const exportLabel = (p) => ({ none: 'sans réinjection', fixed: `surplus revendu ${euroKWh(p.exportPrice)}/kWh`,
+    spot: `surplus revendu au prix spot moins ${euroKWh(p.exportFee)}/kWh`, slot: 'surplus revendu au prix d\'achat du créneau' })[p.exportMode];
   bForm.addEventListener('input', (e) => {
     if (e.target.name === 'from' || e.target.name === 'to') renderCoverage();
     if (e.target.name === 'batteryPrice') applyBatteryPrice();
+    if (e.target.name === 'exportMode') renderExport();
     scheduleUpdate();
   });
   bWeekEl.addEventListener('change', () => renderBatteryWeek(chartWidth()));
@@ -571,13 +589,16 @@ function makePanel(panelEl) {
     const pct = (el, d) => (numIn(el) ?? d) / 100;
     const { cap } = getOptions();
     const price = numIn(f.batteryPrice);
+    const exportMode = f.exportMode.value;
     const params = {
       capacityKWh: numIn(f.capacityKWh) ?? 5, powerKW: numIn(f.powerKW) ?? 2.5, roundTrip: pct(f.roundTrip, 92),
       warrantyYears: numIn(f.warrantyYears) ?? 10, warrantyCycles: numIn(f.warrantyCycles) ?? 0,
       capacityRetention: pct(f.capacityRetention, 100), efficiencyRetention: pct(f.efficiencyRetention, 100),
       socMin: pct(f.socMin, 10), socMax: pct(f.socMax, 100), socInit: pct(f.socInit, 10),
       gridFeeEurPerKWh: numIn(f.gridFeeEurPerKWh) ?? 0, batteryPrice: price > 0 ? price : null,
-      allowExport: f.allowExport.checked, maxImportKW: cap > 0 ? cap / 1000 : 0,
+      exportMode, // les champs masqués restent à 0, pour ne pas relancer le calcul
+      exportPrice: exportMode === 'fixed' ? numIn(f.exportPrice) ?? 0 : 0, exportFee: exportMode === 'spot' ? numIn(f.exportFee) ?? 0 : 0,
+      maxImportKW: cap > 0 ? cap / 1000 : 0,
     };
     store.set(BATTERY_KEY, Object.fromEntries([...bForm.elements].filter((el) => el.name).map((el) => [el.name, el.type === 'checkbox' ? el.checked : el.value])));
     return params;
@@ -664,6 +685,7 @@ function makePanel(panelEl) {
     if (!(params.capacityKWh > 0 && params.powerKW > 0 && params.roundTrip > 0 && params.roundTrip <= 1)) error = 'Vérifie la capacité, la puissance et le rendement de la batterie.';
     else if (!(params.warrantyYears >= 1 && params.warrantyYears <= 30)) error = 'La durée de garantie doit être comprise entre 1 et 30 ans.';
     else if (!(params.socMin >= 0 && params.socMax <= 1 && params.socMax > params.socMin)) error = 'La charge maxi doit dépasser la charge mini.';
+    else if (params.exportPrice < 0 || params.exportFee < 0) error = 'Le prix de revente et la commission ne peuvent pas être négatifs.';
     const keys = { spot: base, tariff: tariff && JSON.stringify([base, tariff]), advice: JSON.stringify([base, tariff, batteryPrice]) };
     return { mode, kind: advice ? 'advice' : 'sim', params, tariff, error, keys, key: advice ? keys.advice : JSON.stringify([keys.spot, keys.tariff, mode]) };
   }
@@ -797,6 +819,7 @@ function makePanel(panelEl) {
     bResult.hidden = testRaw.mode === 'advice';
     const { life, tariffLife, tariff, tariffName, params } = state.battery;
     renderUsed();
+    panelEl.querySelector('[data-export-legend]').textContent = `décharge (consommation évitée${params.exportMode === 'none' ? '' : ' ou revente'})`;
     bViewWrap.hidden = !tariffLife;
     const shown = shownLife();
     const onTariff = shown === tariffLife;
@@ -829,8 +852,9 @@ function makePanel(panelEl) {
       ${tariffLife && params.batteryPrice ? row('Temps de retour', (l) => (l.payback != null ? `${fmt(l.payback, 1)} ans` : 'non atteint')) : ''}
       ${tariffLife ? row('Cycles par jour', (l) => fmt(S(l).cyclesPerDay, 2)) : ''}
       ${row('Énergie chargée · restituée · pertes', (l) => `${fmt(S(l).chargedKWh)} · ${fmt(S(l).dischargedKWh)} · ${fmt(S(l).lossesKWh)} kWh`)}
+      ${params.exportMode === 'none' ? '' : row('Énergie revendue · recette (comprise dans le gain)', (l) => `${fmt(S(l).exportedKWh, 1)} kWh · ${fmt(S(l).exportRevenue, 2)} €`)}
     </table><p>L'énergie présente au départ n'est pas gratuite : la différence de stock entre le début et la fin est valorisée au prix moyen de la période.${tariffLife
-      ? ` Prix spot : prix day-ahead${params.gridFeeEurPerKWh ? ` + ${fmt(params.gridFeeEurPerKWh, 4)} €/kWh de réseau et taxes` : ' seul (réseau et taxes à 0 dans les paramètres)'}. ${tariffName[0].toUpperCase()}${tariffName.slice(1)} : ${tariffLabel(tariff)}, TTC. Chaque colonne a sa propre stratégie, optimisée sur ses prix${params.allowExport ? ' ; la réinjection est payée au prix de chaque colonne (spot, ou tarif du créneau)' : ''}.` : ''}</p>`;
+      ? ` Prix spot : prix day-ahead${params.gridFeeEurPerKWh ? ` + ${fmt(params.gridFeeEurPerKWh, 4)} €/kWh de réseau et taxes` : ' seul (réseau et taxes à 0 dans les paramètres)'}. ${tariffName[0].toUpperCase()}${tariffName.slice(1)} : ${tariffLabel(tariff)}, TTC. Chaque colonne a sa propre stratégie, optimisée sur ses prix${params.exportMode === 'slot' ? ' ; la revente est payée au prix d\'achat de chaque colonne (spot, ou tarif du créneau)' : params.exportMode === 'none' ? '' : ' ; la revente est payée de la même façon dans les deux'}.` : ''}</p>`;
     const strat = panelEl.querySelector('[data-battery-strategy]');
     strat.replaceChildren(...explainStrategy(shown.first).map((t) => { const p = document.createElement('p'); p.textContent = t; return p; }));
     renderBatteryVs();
@@ -846,7 +870,7 @@ function makePanel(panelEl) {
     const el = panelEl.querySelector('[data-battery-used]');
     const strong = document.createElement('strong');
     strong.textContent = !b.tariff ? 'prix spot seulement' : b.mode === 'other' ? 'tarif testé' : 'ton tarif actuel';
-    el.replaceChildren('Calculé avec : ', strong, `${b.tariff ? `, ${tariffLabel(b.tariff)}` : ''} ; batterie de ${b.params.capacityKWh.toLocaleString('fr-FR')} kWh.`);
+    el.replaceChildren('Calculé avec : ', strong, `${b.tariff ? `, ${tariffLabel(b.tariff)}` : ''} ; batterie de ${b.params.capacityKWh.toLocaleString('fr-FR')} kWh, ${exportLabel(b.params)}.`);
     const stale = testRaw.mode !== 'advice' && runKeys.sim !== batteryRequest().key;
     el.classList.toggle('stale', stale);
     if (stale) el.append(' Les réglages ont changé depuis.');
@@ -885,7 +909,8 @@ function makePanel(panelEl) {
       div.children[0].textContent = title;
       if (hc == null) div.children[1].remove();
       else div.children[1].textContent = `Heures creuses à ${euroKWh(hc)}/kWh au plus`;
-      div.lastElementChild.textContent = (hc == null ? '' : `Soit au moins ${euroKWh(a.hp - hc)} d'écart avec les heures pleines (${euroKWh(a.hp)}). `) + text;
+      div.lastElementChild.textContent = (hc == null ? '' : a.hp - hc < 1e-9 ? 'Même sans écart avec les heures pleines, la revente au réseau suffit. '
+        : `Soit au moins ${euroKWh(a.hp - hc)} d'écart avec les heures pleines (${euroKWh(a.hp)}). `) + text;
       if (hc != null) {
         const btn = document.createElement('button');
         btn.type = 'button'; btn.className = 'small'; btn.textContent = 'Simuler ce tarif';
@@ -903,7 +928,8 @@ function makePanel(panelEl) {
       return div;
     };
     const cards = [card('Pour que la batterie commence à rapporter', a.gainHc,
-      `En dessous, chaque kWh déplacé rapporte plus que les pertes (rendement ${fmt(a.params.roundTrip * 100)} %). Au-dessus, la batterie ne sert à rien.`)];
+      a.gainHc === a.hp ? `Le prix de revente choisi (${euroKWh(a.params.exportPrice)}) couvre déjà le prix d'achat et les pertes (rendement ${fmt(a.params.roundTrip * 100)} %).`
+        : `En dessous, chaque kWh déplacé rapporte plus que les pertes (rendement ${fmt(a.params.roundTrip * 100)} %). ${a.params.exportMode === 'spot' ? 'Au-dessus, seule la revente aux heures où le prix spot est très élevé peut encore rapporter.' : 'Au-dessus, la batterie ne sert à rien.'}`)];
     if (!price) cards.push(card(`Pour rembourser la batterie en ${years} ans`, null, 'Indique le prix de la batterie installée, dans les réglages ci-dessus, pour connaître le tarif qui la rembourse avant la fin de la garantie.'));
     else if (!a.payback.reachable) cards.push(card(`Pour rembourser la batterie en ${years} ans`, null,
       `Impossible avec des heures pleines à ${euroKWh(a.hp)} : même avec des heures creuses gratuites, la batterie rapporterait environ ${fmt(a.payback.total)} € en ${years} ans, pour un prix de ${fmt(price)} €. Il faudrait une batterie moins chère, ou des heures pleines plus chères.`));
@@ -915,9 +941,9 @@ function makePanel(panelEl) {
     const now = currentTariff();
     const note = document.createElement('p');
     note.className = 'market-note';
-    const nowText = !now ? '' : now.kind === 'base' ? 'Ton tarif actuel a un prix unique : une batterie n\'y rapporte rien. '
-      : `Ton tarif actuel a ${euroKWh(Math.abs(now.hp - now.hc))} d'écart : ${now.hc < now.hp * a.params.roundTrip ? 'c\'est assez pour que la batterie commence à rapporter' : 'pas assez pour que la batterie rapporte'}. `;
-    note.textContent = `${nowText}Calcul sur ${a.days} jours de ta consommation${a.days < 360 ? ', étendus à une année' : ''}, avec ${fmt(hcMinutesPerDay(a.ranges) / 60, 1)} h d'heures creuses par jour. Compare aussi la facture totale : un tarif favorable à la batterie peut coûter plus cher sur le reste, ou sur l'abonnement.`;
+    const nowText = !now ? '' : now.kind === 'base' ? 'Ton tarif actuel a un prix unique : une batterie n\'y rapporte rien, sauf en revendant au réseau. '
+      : `Ton tarif actuel a ${euroKWh(Math.abs(now.hp - now.hc))} d'écart : ${now.hc < gainThreshold(now.hp, a.params) ? 'c\'est assez pour que la batterie commence à rapporter' : 'pas assez pour que la batterie rapporte'}. `;
+    note.textContent = `${nowText}Calcul sur ${a.days} jours de ta consommation${a.days < 360 ? ', étendus à une année' : ''}, ${exportLabel(a.params)}, avec ${fmt(hcMinutesPerDay(a.ranges) / 60, 1)} h d'heures creuses par jour. Compare aussi la facture totale : un tarif favorable à la batterie peut coûter plus cher sur le reste, ou sur l'abonnement.`;
     adviceEl.replaceChildren(grid, note);
   }
 

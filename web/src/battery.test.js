@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseTimestamp } from './data.js';
 import { attachTariff } from './tariff.js';
-import { adviseTariff, agedParams, coverageFlows, cyclesCapPerDay, explainStrategy, mainWindows, paybackYears, periodCoverage, planningEpochs, pointsBetween, simulateBattery, simulateLifetime } from './battery.js';
+import { adviseTariff, agedParams, coverageFlows, cyclesCapPerDay, explainStrategy, gainThreshold, mainWindows, paybackYears, periodCoverage, planningEpochs, pointsBetween, simulateBattery, simulateLifetime } from './battery.js';
 
 const T = (s) => parseTimestamp(s);
 // Une journée au pas de 30 min : 1 kW de conso constante ; prix 0 €/MWh de 0 h à 6 h, 200 €/MWh de 18 h à 22 h, 100 sinon
@@ -47,10 +47,10 @@ describe('simulateBattery : cas calculables à la main', () => {
     expect(r.summary.wearCost).toBeCloseTo(0.05, 6);
   });
 
-  it('sans réinjection, la décharge est limitée à la conso ; avec, l’énergie est revendue au prix spot', () => {
+  it('sans réinjection, la décharge est limitée à la conso ; avec, l’énergie est revendue au prix du créneau', () => {
     const noLoadEvening = day('2026-11-19', { loadFn: (h) => (h >= 18 && h < 22 ? 0 : 1000) });
     expect(simulateBattery(noLoadEvening, ideal).summary.savings).toBeCloseTo(0.1, 6); // décharge à 100 €/MWh hors soirée
-    const r = simulateBattery(noLoadEvening, { ...ideal, allowExport: true });
+    const r = simulateBattery(noLoadEvening, { ...ideal, exportMode: 'slot' });
     expect(r.summary.savings).toBeCloseTo(0.2, 6);
     expect(r.summary.exportedKWh).toBeCloseTo(1, 6);
   });
@@ -184,6 +184,28 @@ describe('cycles garantis', () => {
   });
 });
 
+describe('cycles garantis à écarts de prix identiques', () => {
+  // Deux plages d'heures creuses, même écart : sans limite, 2 cycles par jour qui rapportent autant
+  const pts = Array.from({ length: 10 }, (_, d) => day(`2026-11-${10 + d}`)).flat();
+  const two = attachTariff(pts, { kind: 'hchp', hp: 0.25, hc: 0.15, ranges: [[120, 420], [780, 960]] });
+  const run = (cyclesPerDay) => simulateBattery(two, { ...ideal, pricing: 'tariff', warrantyYears: 10, warrantyCycles: 3650 * cyclesPerDay });
+  it('le plafond est utilisé, au lieu d’arrêter la batterie', () => {
+    expect(simulateBattery(two, { ...ideal, pricing: 'tariff' }).summary.cyclesPerDay).toBeCloseTo(2, 6);
+    for (const cap of [1.5, 0.8]) {
+      const r = run(cap);
+      expect(r.summary.cyclesPerDay).toBeLessThanOrEqual(cap + 1e-9);
+      expect(r.summary.cyclesPerDay).toBeGreaterThan(cap * 0.75);
+      expect(r.summary.savings).toBeCloseTo(r.summary.dischargedKWh * 0.1, 6);
+      expect(explainStrategy(r).join(' ')).toMatch(/n'en lance qu'une partie/);
+    }
+  });
+  it('la règle est reprise pour chaque année de garantie', () => {
+    const life = simulateLifetime(two, { ...ideal, pricing: 'tariff', warrantyYears: 3, warrantyCycles: 3 * 365 * 1.5 });
+    expect(life.byYear[2].savings).toBeCloseTo(life.byYear[0].savings, 6);
+    expect(life.total).toBeGreaterThan(3 * 365 * 0.1);
+  });
+});
+
 describe('période simulée', () => {
   it('couverture d’une année et filtrage par dates', () => {
     const pts = [...day('2026-11-19'), ...day('2026-11-20')];
@@ -240,15 +262,15 @@ describe('simulateBattery : valorisation au tarif de l’utilisateur', () => {
     expect(explainStrategy(r)[0]).toMatch(/option base/);
   });
 
-  it('à ton tarif, la réinjection est payée au tarif du créneau, pas au prix spot', () => {
+  it('prix d’achat du créneau : à ton tarif, la réinjection est payée au tarif, pas au prix spot', () => {
     // Pas de conso le soir ; tarif plat à 0,10 €/kWh, spot à 200 €/MWh le soir : revendre au tarif
     // ne rapporte rien, la batterie reste au repos
     const evening = day('2026-11-19', { loadFn: (h) => (h >= 18 && h < 22 ? 0 : 1000) });
-    const flat = simulateBattery(evening.map((x) => ({ ...x, tp: 0.1 })), { ...ideal, pricing: 'tariff', allowExport: true });
+    const flat = simulateBattery(evening.map((x) => ({ ...x, tp: 0.1 })), { ...ideal, pricing: 'tariff', exportMode: 'slot' });
     expect(flat.summary.exportedKWh).toBe(0);
     expect(flat.summary.savings).toBeCloseTo(0, 9);
     // Sans conso, HC à 0,15 (22 h – 6 h), HP à 0,25 : 1 kWh chargé en HC, revendu en HP → 0,10 €
-    const r = simulateBattery(withTariff(day('2026-11-19', { loadFn: () => 0 })), { ...ideal, pricing: 'tariff', allowExport: true });
+    const r = simulateBattery(withTariff(day('2026-11-19', { loadFn: () => 0 })), { ...ideal, pricing: 'tariff', exportMode: 'slot' });
     expect(r.summary.exportedKWh).toBeCloseTo(1, 6);
     expect(r.summary.savings).toBeCloseTo(0.1, 6);
   });
@@ -281,5 +303,101 @@ describe('adviseTariff : tarif minimum', () => {
     const { payback } = adviseTariff(pts, { ...ideal, batteryPrice: 5000 }, tariff);
     expect(payback.reachable).toBe(false);
     expect(payback.total).toBeCloseTo(0.25 * 365 * 10, 0);
+  });
+});
+
+describe('valorisation du surplus', () => {
+  const HOUR = 3_600_000;
+  // Sans conso, HC à 0,15 €/kWh (22 h – 6 h), HP à 0,25 ; spot : 0 la nuit, 200 €/MWh de 18 h à 22 h
+  const empty = day('2026-11-19', { loadFn: () => 0 }).map((x) => {
+    const h = new Date(x.t.getTime() - HOUR / 2).getUTCHours();
+    return { ...x, tp: h >= 22 || h < 6 ? 0.15 : 0.25 };
+  });
+  const run = (params, pts = empty) => simulateBattery(pts, { ...ideal, pricing: 'tariff', ...params }).summary;
+
+  it('par défaut, rien n’est réinjecté', () => {
+    const s = run({});
+    expect(s.exportedKWh).toBe(0);
+    expect(s.exportRevenue).toBe(0);
+    expect(s.savings).toBeCloseTo(0, 9);
+  });
+
+  it('prix fixe : chaque kWh acheté 0,15 € et revendu 0,18 € → 0,03 € ; sous le prix d’achat, rien n’est revendu', () => {
+    const s = run({ exportMode: 'fixed', exportPrice: 0.18 });
+    // sans limite de cycles : une charge et une décharge par heure, pendant les 8 h d'heures creuses
+    expect(s.exportedKWh).toBeCloseTo(8, 6);
+    expect(s.savings).toBeCloseTo(8 * 0.03, 6);
+    expect(s.exportRevenue).toBeCloseTo(8 * 0.18, 6);
+    expect(s.avgExportPrice).toBeCloseTo(180, 6);
+    expect(run({ exportMode: 'fixed', exportPrice: 0.011 }).exportedKWh).toBe(0);
+  });
+
+  it('prix spot moins une commission : revendu 0,2 − 0,01 €, au tarif comme au spot', () => {
+    expect(run({ exportMode: 'spot', exportFee: 0.01 }).savings).toBeCloseTo(0.19 - 0.15, 6);
+    expect(run({ exportMode: 'spot', exportFee: 0.01, pricing: 'spot' }).savings).toBeCloseTo(0.19, 6);
+    expect(run({ exportMode: 'spot', exportFee: 0.06 }).exportedKWh).toBe(0);
+  });
+
+  it('la batterie couvre la conso avant de revendre moins cher', () => {
+    const pts = empty.map((x) => ({ ...x, v: x.tp > 0.2 ? 200 : 0 })); // 3,2 kWh consommés en heures pleines
+    const s = run({ exportMode: 'spot', exportFee: 0.01 }, pts); // 0,19 € revendu le soir, 0,25 € évité
+    expect(s.exportedKWh).toBe(0);
+    expect(s.savings).toBeCloseTo(0.1, 6);
+  });
+
+  it('les cycles garantis restent respectés quand la revente paie plus que le tarif', () => {
+    const pts = ['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19'].flatMap((d) => day(d, { loadFn: () => 0 })).map((x) => ({ ...x, tp: 0.2 }));
+    const s = run({ exportMode: 'fixed', exportPrice: 0.5, warrantyYears: 10, warrantyCycles: 3650 * 2, powerKW: 0.5 }, pts);
+    expect(s.cyclesPerDay).toBeGreaterThan(1);
+    expect(s.cyclesPerDay).toBeLessThanOrEqual(2 + 1e-9);
+    expect(s.savings).toBeCloseTo(s.exportedKWh * 0.3, 6);
+  });
+
+  it('sur la garantie, pouvoir revendre ne fait jamais perdre, même quand le rendement baisse', () => {
+    const pts = ['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19'].flatMap((d) => day(d));
+    const two = attachTariff(pts, { kind: 'hchp', hp: 0.2146, hc: 0.1696, ranges: [[1320, 360]] });
+    const life = (p) => simulateLifetime(two, { capacityKWh: 5, powerKW: 2.5, roundTrip: 0.92, pricing: 'tariff', ...p });
+    const none = life({}).total;
+    for (const exportPrice of [0.011, 0.25, 0.3]) {
+      const l = life({ exportMode: 'fixed', exportPrice });
+      expect(l.total).toBeGreaterThanOrEqual(none - 1e-6);
+      expect(l.byYear.at(-1).savings).toBeGreaterThan(0);
+    }
+  });
+
+  it('explication : prix moyen de revente, ou pourquoi rien n’est revendu', () => {
+    const r = (exportPrice, pts) => explainStrategy(simulateBattery(pts, { ...ideal, pricing: 'tariff', exportMode: 'fixed', exportPrice })).join(' ');
+    expect(r(0.18, empty)).toMatch(/revendus au réseau, à 0,1800 €\/kWh en moyenne/);
+    expect(r(0.18, empty)).not.toMatch(/à la place/);
+    expect(r(0.011, empty.map((x) => ({ ...x, v: 1000 })))).toMatch(/Rien n'est revendu/);
+  });
+
+  describe('conseil', () => {
+    const pts = ['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19'].flatMap((d) => day(d));
+    const tariff = { hp: 0.25, ranges: [[1320, 360]] };
+    const P = { ...ideal, roundTrip: 0.9 };
+    it('un prix fixe sous les heures pleines ne change pas le premier seuil, au-dessus il le relève', () => {
+      expect(gainThreshold(0.25, { ...P, exportMode: 'fixed', exportPrice: 0.011 })).toBeCloseTo(0.225, 9);
+      expect(gainThreshold(0.25, { ...P, exportMode: 'fixed', exportPrice: 0.26 })).toBeCloseTo(0.234, 9);
+      expect(gainThreshold(0.25, { ...P, exportMode: 'fixed', exportPrice: 0.5 })).toBe(0.25); // jamais plus que les HP
+      expect(gainThreshold(0.25, { ...P, exportMode: 'spot', exportFee: 0 })).toBeCloseTo(0.225, 9);
+    });
+    it('revente mieux payée que les heures pleines : remboursée même sans écart de prix', () => {
+      const params = { ...P, powerKW: 3, exportMode: 'fixed', exportPrice: 0.5, batteryPrice: 100 };
+      const { gainHc, payback } = adviseTariff(pts, params, tariff);
+      expect(gainHc).toBe(0.25);
+      expect(payback.reachable).toBe(true);
+      expect(payback.hc).toBe(0.25);
+      const at = simulateLifetime(attachTariff(pts, { kind: 'hchp', hc: 0.25, ...tariff }), { ...params, pricing: 'tariff' });
+      expect(at.total).toBeCloseTo(payback.total, 6);
+    });
+    it('au prix spot : le prix trouvé rembourse, un prix un peu plus haut ne rembourse plus', () => {
+      const params = { ...P, exportMode: 'spot', exportFee: 0.005, batteryPrice: 300 };
+      const total = (hc) => simulateLifetime(attachTariff(pts, { kind: 'hchp', hc, ...tariff }), { ...params, pricing: 'tariff' }).total;
+      const { payback } = adviseTariff(pts, params, tariff);
+      expect(payback.reachable).toBe(true);
+      expect(total(payback.hc)).toBeGreaterThanOrEqual(300);
+      expect(total(payback.hc + 0.0005)).toBeLessThan(300);
+    });
   });
 });

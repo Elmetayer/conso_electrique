@@ -20,8 +20,13 @@
 // Deux valorisations (paramètre pricing) :
 // - 'spot' : contrat dont le prix suit le day-ahead (+ réseau et taxes par kWh soutiré) ;
 // - 'tariff' : tarif de l'utilisateur (base ou heures creuses / heures pleines, TTC) ; la batterie
-//   est alors optimisée sur ce tarif, qui s'applique à la charge comme à la décharge, réinjection comprise
-//   (l'énergie revendue est payée au prix du tarif du créneau).
+//   est alors optimisée sur ce tarif, qui s'applique à la charge comme à la décharge.
+//
+// Énergie réinjectée au réseau (paramètre exportMode), avec les mêmes choix pour les deux valorisations :
+// - 'none' : pas de réinjection, la batterie ne couvre que la consommation ;
+// - 'fixed' : prix fixe (exportPrice) ;
+// - 'spot' : prix spot du créneau moins une commission (exportFee) ;
+// - 'slot' : prix d'achat du créneau (tarif, ou prix spot hors réseau et taxes), l'hypothèse la plus favorable.
 
 import { stepMinutes } from './data.js';
 import { attachTariff } from './tariff.js';
@@ -41,7 +46,9 @@ export const DEFAULT_BATTERY = {
   batteryPrice: null, // prix de la batterie installée (€), pour le temps de retour
   gridFeeEurPerKWh: 0, // réseau + taxes par kWh soutiré (s'ajoute au prix spot)
   maxImportKW: 0, // soutirage max (puissance souscrite), 0 = sans limite
-  allowExport: false, // réinjection au réseau, rémunérée au prix spot
+  exportMode: 'none', // valorisation de l'énergie réinjectée : 'none', 'fixed', 'spot' ou 'slot'
+  exportPrice: 0, // €/kWh réinjecté, en mode 'fixed'
+  exportFee: 0, // €/kWh retenu par l'acheteur sur le prix spot, en mode 'spot'
   pricing: 'spot', // 'spot' ou 'tariff' (prix tp de chaque mesure)
   replanHour: 13, // heure de publication des prix du lendemain
   stepKWh: 0.1, // finesse de la discrétisation
@@ -108,13 +115,23 @@ function optimizeHorizon(steps, from, to, s0, m) {
   return out;
 }
 
+/** Prix d'achat (€/MWh) d'une mesure : tarif de l'utilisateur ou prix spot, hors réseau et taxes ; null si inconnu. */
+const buyPriceAt = (pt, P) => (P.pricing === 'tariff' ? (pt.tp == null ? null : pt.tp * 1000) : (pt.p ?? null));
+
+/** Prix (€/MWh) d'un kWh réinjecté sur une mesure ; null si la réinjection est exclue. `buy` : prix d'achat du créneau. */
+function exportPriceAt(pt, buy, P) {
+  if (P.exportMode === 'fixed') return P.exportPrice * 1000;
+  if (P.exportMode === 'spot') return pt.p == null ? null : pt.p - P.exportFee * 1000;
+  return P.exportMode === 'slot' ? buy : null;
+}
+
 /** Coût (€) d'un pas pour une variation de d paliers ; Infinity si la décision est interdite. */
 function stepCost(st, d, m) {
   const dE = d * m.dq; // énergie stockée (kWh), > 0 en charge
   const charge = dE > 0 ? dE / m.etaC : 0; // kWh pris au réseau pour charger
   const discharge = dE < 0 ? -dE * m.etaD : 0; // kWh restitués
   const net = st.load + charge - discharge; // kWh soutirés (< 0 : réinjectés)
-  if (net < -1e-9 && (!m.allowExport || st.sell == null)) return Infinity;
+  if (net < -1e-9 && st.sell == null) return Infinity;
   if (m.maxImport > 0 && charge > 0 && net > Math.max(m.maxImport, st.load) + 1e-9) return Infinity;
   if (st.p == null) return 0;
   const price = st.p / 1000;
@@ -126,22 +143,43 @@ function stepCost(st, d, m) {
  * Simule la batterie sur des mesures valorisées (v en W, p en €/MWh).
  * Renvoie le bilan, le détail par pas et les éléments d'explication de la stratégie.
  */
-export function simulateBattery(points, params = {}) {
+export function simulateBattery(points, params = {}, { shadowGuess = null } = {}) {
   const P = { ...DEFAULT_BATTERY, ...params };
   const cap = cyclesCapPerDay(P);
   if (P._shadowEurPerMWh != null || !cap) return runBattery(points, P);
   // Cycles garantis : plus petit coût fictif par kWh restitué qui respecte le plafond de cycles par jour
-  // (relaxation lagrangienne ; si plusieurs écarts sont strictement identiques, le plafond peut
-  // conduire à un peu moins de cycles que permis)
-  let r = runBattery(points, { ...P, _shadowEurPerMWh: 0 });
-  if (r.summary.cyclesPerDay <= cap + 1e-9) return r;
-  const prices = points.map((x) => (P.pricing === 'tariff' ? (x.tp == null ? null : x.tp * 1000) : x.p)).filter((x) => x != null);
-  let lo = 0; let hi = Math.max(1, Math.max(...prices) - Math.min(...prices));
-  let best = runBattery(points, { ...P, _shadowEurPerMWh: hi });
-  for (let i = 0; i < 14 && hi - lo > 0.25; i++) {
+  // (relaxation lagrangienne)
+  const run = (shadow) => runBattery(points, { ...P, _shadowEurPerMWh: shadow });
+  const fits = (r) => r.summary.cyclesPerDay <= cap + 1e-9;
+  let lo; let hi; let best; let tol = 0.25;
+  if (shadowGuess == null) {
+    const r = run(0);
+    if (fits(r)) return r;
+    const prices = points.flatMap((x) => { const buy = buyPriceAt(x, P); return [buy, exportPriceAt(x, buy, P)]; }).filter((x) => x != null);
+    lo = 0; hi = Math.max(1, Math.max(...prices) - Math.min(...prices));
+    best = run(hi);
+  } else {
+    // coût fictif d'une batterie un peu plus neuve : on le garde s'il utilise bien le plafond, sinon on cherche juste en dessous
+    hi = shadowGuess; best = run(hi); tol = 1;
+    for (let width = 4; ; width *= 4) {
+      if (hi === 0 || best.summary.cyclesPerDay >= 0.9 * cap) return best;
+      lo = Math.max(0, hi - width);
+      const r = run(lo);
+      if (!fits(r)) break;
+      hi = lo; best = r;
+    }
+  }
+  for (let i = 0; i < 14 && hi - lo > tol; i++) {
     const mid = (lo + hi) / 2;
-    const rm = runBattery(points, { ...P, _shadowEurPerMWh: mid });
-    if (rm.summary.cyclesPerDay <= cap + 1e-9) { hi = mid; best = rm; } else lo = mid;
+    const rm = run(mid);
+    if (fits(rm)) { hi = mid; best = rm; } else lo = mid;
+  }
+  // Écarts de prix identiques (deux plages d'heures creuses, revente à prix fixe) : au même coût fictif, tous
+  // les cycles sont lancés ou aucun. On garde alors les deux coûts qui encadrent le plafond, et chaque plan
+  // utilise le plus bas tant que le budget de cycles le permet.
+  if (best.summary.cyclesPerDay < 0.95 * cap) {
+    const mixed = runBattery(points, { ...P, _shadowEurPerMWh: hi, _shadowLowEurPerMWh: lo });
+    if (fits(mixed) && mixed.summary.savings > best.summary.savings) best = mixed;
   }
   return best;
 }
@@ -162,21 +200,26 @@ function runBattery(points, P) {
     nStates, dq, etaC, etaD,
     kChg: Math.floor((P.powerKW * h * etaC) / dq + 1e-9), // palier max en charge (puissance côté réseau)
     kDis: Math.floor((P.powerKW * h) / etaD / dq + 1e-9), // palier max en décharge
-    wear: P.wearEurPerKWh, fee, maxImport: P.maxImportKW * h, allowExport: P.allowExport,
+    wear: P.wearEurPerKWh, fee, maxImport: P.maxImportKW * h,
     shadow: (P._shadowEurPerMWh ?? 0) / 1000,
   };
   const socInit = Math.min(P.socMax, Math.max(P.socMin, P.socInit ?? P.socMin));
   const s0 = Math.round(((socInit - P.socMin) * P.capacityKWh) / dq);
-  // p : prix de décision (€/MWh), spot ou tarif ; sell : prix de la réinjection (le même, hors frais de réseau)
-  const steps = points.map((pt) => ({
-    t: pt.t, start: pt.t.getTime() - stepMin * 60_000, load: (pt.v * h) / 1000,
-    p: tariffMode ? (pt.tp == null ? null : pt.tp * 1000) : (pt.p ?? null),
-    sell: tariffMode ? (pt.tp == null ? null : pt.tp * 1000) : (pt.p ?? null),
-  }));
+  // p : prix de décision (€/MWh), spot ou tarif ; sell : prix de la réinjection (€/MWh), null si exclue
+  const steps = points.map((pt) => {
+    const p = buyPriceAt(pt, P);
+    return { t: pt.t, start: pt.t.getTime() - stepMin * 60_000, load: (pt.v * h) / 1000, p, sell: exportPriceAt(pt, p, P) };
+  });
   const decisions = new Int16Array(steps.length);
   let s = s0;
+  const mLow = P._shadowLowEurPerMWh == null ? null : { ...m, shadow: P._shadowLowEurPerMWh / 1000 };
+  const budgetPerStep = (cyclesCapPerDay(P) * (nStates - 1) * h) / 24; // budget de décharge par pas, en paliers
+  let used = 0; // paliers déchargés depuis le début
+  const planDischarge = (plan, ep) => { let q = 0; for (let k = 0; k < ep.commitTo - ep.from; k++) q += Math.max(0, -plan[k]); return q; };
   for (const ep of planningEpochs(steps.map((x) => x.start), P.replanHour)) {
-    const plan = optimizeHorizon(steps, ep.from, ep.to, s, m);
+    let plan = optimizeHorizon(steps, ep.from, ep.to, s, mLow ?? m);
+    if (mLow && used + planDischarge(plan, ep) > budgetPerStep * ep.commitTo + 1e-9) plan = optimizeHorizon(steps, ep.from, ep.to, s, m);
+    used += planDischarge(plan, ep);
     for (let k = 0; k < ep.commitTo - ep.from; k++) { decisions[ep.from + k] = plan[k]; s += plan[k]; }
   }
   // Bilan détaillé
@@ -192,12 +235,14 @@ function runBattery(points, P) {
     const price = priced ? st.p / 1000 : 0;
     const base = priced ? st.load * (price + fee) : 0;
     const grid = priced ? (net >= 0 ? net * (price + fee) : net * ((st.sell ?? 0) / 1000)) : 0;
-    return { t: st.t, p: st.p, load: st.load, charge, discharge, net, socKWh: P.capacityKWh * P.socMin + soc * dq, base, cost: grid + discharge * P.wearEurPerKWh, wear: discharge * P.wearEurPerKWh };
+    return { t: st.t, p: st.p, sell: st.sell, load: st.load, charge, discharge, net, socKWh: P.capacityKWh * P.socMin + soc * dq, base, cost: grid + discharge * P.wearEurPerKWh, wear: discharge * P.wearEurPerKWh };
   });
   const sum = (f) => detail.reduce((a, x) => a + f(x), 0);
   const charged = sum((x) => x.charge); const discharged = sum((x) => x.discharge);
   const baseCost = sum((x) => x.base); const withBattery = sum((x) => x.cost);
   const wavg = (w) => { const tw = sum(w); return tw > 0 ? sum((x) => w(x) * (x.p ?? 0)) / tw : null; };
+  const exportedKWh = sum((x) => Math.max(0, -x.net));
+  const exportRevenue = sum((x) => (x.net < 0 ? (-x.net * (x.sell ?? 0)) / 1000 : 0));
   const days = new Set(detail.map((x) => Math.floor((x.t.getTime() - 60_000) / DAY))).size;
   // Variation du stock (fin − début), valorisée au prix spot moyen pondéré par la conso, après pertes
   const initialKWh = s0 * dq; const finalKWh = soc * dq;
@@ -221,13 +266,16 @@ function runBattery(points, P) {
       chargedKWh: charged,
       dischargedKWh: discharged,
       lossesKWh: charged - discharged - (finalKWh - initialKWh),
-      exportedKWh: sum((x) => Math.max(0, -x.net)),
+      exportedKWh,
+      exportRevenue, // €
+      avgExportPrice: exportedKWh > 1e-9 ? (exportRevenue / exportedKWh) * 1000 : null, // €/MWh
       cycles: usable > 0 ? discharged / (usable * etaD) : 0,
       cyclesPerDay: usable > 0 && days ? discharged / (usable * etaD) / days : 0,
       cycleCapPerDay: cyclesCapPerDay(P),
       shadowPrice: P._shadowEurPerMWh ?? 0, // €/MWh : écart minimal implicite pour lancer un cycle
+      shadowLow: P._shadowLowEurPerMWh ?? null, // €/MWh : coût fictif bas, si les cycles sont rationnés à écart égal
       avgChargePrice: wavg((x) => x.charge),
-      avgDischargePrice: wavg((x) => x.discharge),
+      avgDischargePrice: wavg((x) => Math.min(x.discharge, x.load)), // électricité évitée, hors réinjection
       avgPrice: wavg((x) => x.load),
     },
     profile: slotProfile(detail, stepMin),
@@ -286,17 +334,25 @@ export function simulateLifetime(points, params = {}, onProgress = () => {}) {
   const P = { ...DEFAULT_BATTERY, ...params };
   const years = Math.max(1, Math.round(P.warrantyYears));
   const first = simulateBattery(points, agedParams(P, 0.5));
-  const shadow = first.summary.shadowPrice; // même règle de cyclage chaque année
+  let shadowGuess = first.summary.shadowPrice; // règle de cyclage de l'année précédente, recalée si le rendement en baisse bloque les cycles
   const byYear = [];
   let cumul = 0;
   for (let y = 0; y < years; y++) {
-    const r = y === 0 ? first : simulateBattery(points, { ...agedParams(P, y + 0.5), _shadowEurPerMWh: shadow });
+    const r = y === 0 ? first : simulateBattery(points, agedParams(P, y + 0.5), { shadowGuess });
+    shadowGuess = r.summary.shadowPrice;
     const age = y + 0.5;
     cumul += r.summary.savingsPerYear;
     onProgress((y + 1) / years);
     byYear.push({ year: y + 1, capacityKWh: agedParams(P, age).capacityKWh, roundTrip: agedParams(P, age).roundTrip, savings: r.summary.savingsPerYear, cumul });
   }
   return { first, byYear, total: cumul, payback: paybackYears(byYear, P.batteryPrice) };
+}
+
+/** Prix des heures creuses (€/kWh) sous lequel la batterie commence à rapporter, à prix des heures pleines `hp` donné. */
+export function gainThreshold(hp, params) {
+  const P = { ...DEFAULT_BATTERY, ...params };
+  const best = P.exportMode === 'fixed' ? Math.max(hp, P.exportPrice) : hp;
+  return Math.min(hp, (best - P.wearEurPerKWh) * P.roundTrip);
 }
 
 /**
@@ -307,13 +363,17 @@ export function simulateLifetime(points, params = {}, onProgress = () => {}) {
  * - payback : l'économie cumulée sur la garantie atteint le prix de la batterie (batteryPrice), ou null
  *   sans prix. L'économie décroît quand hc monte : on encadre le seuil, en ne gardant qu'un prix vérifié.
  *   { reachable: false, total } si même des heures creuses gratuites ne suffisent pas.
+ * Avec une réinjection mieux payée que les heures pleines, la batterie peut rapporter au-delà de ces seuils :
+ * le prix fixe remplace alors `hp` dans le premier, et la recherche du second va jusqu'à hc = hp
+ * (au-delà, ce ne seraient plus des heures creuses).
  */
 export function adviseTariff(points, params, { hp, ranges }, onProgress = () => {}) {
   const P = { ...DEFAULT_BATTERY, ...params, pricing: 'tariff' };
   const floor4 = (v) => Math.floor(v * 1e4 + 1e-6) / 1e4;
-  const limit = (hp - P.wearEurPerKWh) * P.roundTrip;
+  const limit = gainThreshold(hp, P);
   let gainHc = floor4(limit);
-  if (limit - gainHc < 1e-6) gainHc = floor4(limit - 1e-4); // au seuil exact, le gain est nul
+  if (limit === hp) gainHc = hp; // la revente rapporte même sans écart de prix
+  else if (limit - gainHc < 1e-6) gainHc = floor4(limit - 1e-4); // au seuil exact, le gain est nul
   const out = { hp, ranges, gainHc: gainHc > 0 ? gainHc : null, payback: null };
   const price = P.batteryPrice;
   if (!(price > 0)) return out;
@@ -327,6 +387,12 @@ export function adviseTariff(points, params, { hp, ranges }, onProgress = () => 
   if (free.total < price) return { ...out, payback: { reachable: false, total: free.total } };
   let lo = 0; let fLo = free.total - price; let best = free;
   let hi = Math.max(limit, 0); let fHi = -price;
+  if (P.exportMode === 'spot' || (P.exportMode === 'fixed' && P.exportPrice > hp)) {
+    hi = hp;
+    const flat = run(hp);
+    fHi = flat.total - price;
+    if (fHi >= 0) { lo = hp; best = flat; } // remboursée même sans écart entre heures creuses et heures pleines
+  }
   while (runs <= MAX_RUNS && hi - lo > 2e-4) {
     // interpolation (économie presque linéaire en hc), visée un peu en dessous du seuil
     const hc = Math.min(hi - 1e-4, Math.max(lo + 1e-4, floor4(lo + ((hi - lo) * fLo) / (fLo - fHi) - 1e-4)));
@@ -389,16 +455,20 @@ export function explainStrategy(result) {
   const discharge = mainWindows(profile, 'discharge').map((w) => `${hm(w.start)} – ${hm(w.end)}`);
   const out = [
     `La batterie se charge surtout ${listFr(charge)}, quand le prix est bas (${price(s.avgChargePrice)} en moyenne${tariff ? ' à ce tarif' : ''}), `
-    + `et restitue son énergie ${listFr(discharge)}, à la place d'une électricité à ${price(s.avgDischargePrice)} en moyenne.`,
+    + `et restitue son énergie ${listFr(discharge)}${s.avgDischargePrice == null ? '' : `, à la place d'une électricité à ${price(s.avgDischargePrice)} en moyenne`}.`,
   ];
-  if (s.cycleCapPerDay > 0 && s.shadowPrice > 0.5) {
+  if (s.shadowLow != null) {
+    out.push(`Beaucoup de cycles rapporteraient autant les uns que les autres : pour rester dans les ${num(P.warrantyCycles)} cycles garantis sur ${num(P.warrantyYears)} ans `
+      + `(${num(s.cycleCapPerDay, 2)} par jour en moyenne), la batterie n'en lance qu'une partie.`);
+  } else if (s.cycleCapPerDay > 0 && s.shadowPrice > 0.5) {
     out.push(`Pour rester dans les ${num(P.warrantyCycles)} cycles garantis sur ${num(P.warrantyYears)} ans (${num(s.cycleCapPerDay, 2)} par jour en moyenne), `
       + `un cycle n'est lancé que si l'écart de prix dépasse environ ${price(s.shadowPrice)}, en plus des pertes (rendement ${num(P.roundTrip * 100)} %).`);
   } else {
     out.push(`Un cycle est lancé dès que l'écart de prix couvre les pertes (rendement ${num(P.roundTrip * 100)} %)`
       + (s.cycleCapPerDay > 0 ? ` : la limite de ${num(P.warrantyCycles)} cycles garantis n'est pas atteinte.` : '.'));
   }
-  if (s.exportedKWh > 0.01) out.push(`${num(s.exportedKWh, 1)} kWh sont revendus au réseau ${tariff ? 'au prix du tarif' : 'au prix spot'}.`);
+  if (s.exportedKWh > 0.01) out.push(`${num(s.exportedKWh, 1)} kWh sont revendus au réseau, à ${price(s.avgExportPrice)} en moyenne.`);
+  else if (P.exportMode !== 'none') out.push('Rien n\'est revendu au réseau : au prix de revente choisi, il vaut mieux garder l\'énergie pour ta consommation.');
   return out;
 }
 
