@@ -2,10 +2,17 @@
 // tarifs à règles (tariff-rules.js), valorisés mesure par mesure.
 //
 // Tempo : couleurs et barème copiés chaque jour dans la branche « donnees » (server/tempo_archive.py).
-// Prix dynamique : aucune source ouverte ne les publie. Valeurs relevées à la main dans la grille officielle
+// Prix dynamique : la liste des fournisseurs est celle du Médiateur national de l'énergie (DYNAMIC_LIST), qui les
+// tient à part de son comparateur et n'en donne pas les prix. Valeurs relevées à la main dans la grille officielle
 // du fournisseur, avec sa date : à mettre à jour quand il en publie une nouvelle.
 
 import { attachTariff, summarizeTariff } from './tariff.js';
+
+/** Fournisseurs d'offres dynamiques « pures » selon le Médiateur, lue le 31/12/2026 ; `missing` : sans prix ici. */
+export const DYNAMIC_LIST = {
+  url: 'https://www.energie-info.fr/fiche_pratique/quest-ce-quune-offre-a-tarification-dynamique/',
+  missing: [{ f: 'Frank Énergie', o: 'contrat dynamique' }],
+};
 
 const VAT = 1.2;
 const WINTER = [11, 12, 1, 2, 3]; // saison haute du TURPE

@@ -1,5 +1,5 @@
 // Bloc « Offres du marché » de l'onglet Prix : offres classées par facture annuelle, chargées à la demande.
-import { SOBRY, rulesOffers } from './offers-rules.js';
+import { DYNAMIC_LIST, SOBRY, rulesOffers } from './offers-rules.js';
 import { fetchOffers, fetchTempo, offerCondition, offerPowers, rankOffers, yearlyUse } from './offers.js';
 
 const frDate = (iso) => iso.split('-').reverse().join('/');
@@ -23,7 +23,7 @@ const HTML = `
     </table></div>
     <button type="button" class="ghost small" data-more></button>
     <details data-others hidden><summary></summary><p class="market-note"></p></details>
-    <p class="market-note">Source : <a href="https://comparateur-offres.energie-info.fr" rel="noopener">comparateur d'offres du Médiateur national de l'énergie</a> (energie-info.fr), relevé du <span data-date></span>, <a href="https://www.data.gouv.fr/datasets/6b01ea35f8ef12cde1145907" rel="noopener">publié par Boncourant</a> (<a href="https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf" rel="noopener">Licence Ouverte 2.0</a>). Couleurs et prix Tempo : RTE et CRE, via <a href="https://jourtempo.fr" rel="noopener">Jour Tempo</a> (Licence Ouverte 2.0)<span data-tempo-date></span>. Prix dynamique : <a href="${SOBRY.url}" rel="noopener">grille Sobry</a> du ${frDate(SOBRY.effet)}, recopiée à la main. Tarif réglementé : <a href="https://www.data.gouv.fr/datasets/historique-des-tarifs-reglementes-de-vente-delectricite-pour-les-consommateurs-residentiels" rel="noopener">Commission de régulation de l'énergie (CRE)</a>. Liste non exhaustive. Le relevé ne dit pas si un prix est fixe ou révisable : vérifie-le, avec le prix, chez le fournisseur avant de souscrire.</p>
+    <p class="market-note">Source : <a href="https://comparateur-offres.energie-info.fr" rel="noopener">comparateur d'offres du Médiateur national de l'énergie</a> (energie-info.fr), relevé du <span data-date></span>, <a href="https://www.data.gouv.fr/datasets/6b01ea35f8ef12cde1145907" rel="noopener">publié par Boncourant</a> (<a href="https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf" rel="noopener">Licence Ouverte 2.0</a>). Couleurs et prix Tempo : RTE et CRE, via <a href="https://jourtempo.fr" rel="noopener">Jour Tempo</a> (Licence Ouverte 2.0)<span data-tempo-date></span>. Offres dynamiques : <a href="${DYNAMIC_LIST.url}" rel="noopener">liste du Médiateur</a>, prix de la <a href="${SOBRY.url}" rel="noopener">grille Sobry</a> du ${frDate(SOBRY.effet)}, recopiée à la main ; leur facture est calculée avec les prix de gros passés et ne prédit pas la prochaine. Tarif réglementé : <a href="https://www.data.gouv.fr/datasets/historique-des-tarifs-reglementes-de-vente-delectricite-pour-les-consommateurs-residentiels" rel="noopener">Commission de régulation de l'énergie (CRE)</a>. Liste non exhaustive. Le relevé ne dit pas si un prix est fixe ou révisable : vérifie-le, avec le prix, chez le fournisseur avant de souscrire.</p>
   </div>`;
 const SHORT = 8;
 const fmt = (n, d = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -68,10 +68,10 @@ export function mountOffers(el, { getPoints, getRanges, kva, onKva, onTest }) {
     $('more').textContent = all ? 'Réduire la liste' : `Voir les ${offers.length} offres`;
     $('note').textContent = `Sur ${fmt(use.kwh)} kWh par an, dont ${fmt(use.hcShare * 100)} % en heures creuses${own ? '' : ' (22 h – 6 h par défaut : indique les tiennes dans « Mon tarif », option heures creuses)'}.`
       + (use.days < 360 ? ` Estimation étendue à une année à partir de ${fmt(use.days)} jours : une période d'hiver ou d'été la fausse nettement si tu te chauffes à l'électricité, et surtout pour Tempo, dont les jours chers tombent en hiver.` : '');
-    const others = (data.autres ?? []).filter((o) => !extra.some((e) => e.f === o.f && e.o === o.o));
+    const others = [...(data.autres ?? []), ...DYNAMIC_LIST.missing].filter((o) => !extra.some((e) => e.f === o.f && e.o === o.o));
     $('others').hidden = !others.length;
     $('others').firstElementChild.textContent = `${others.length} offres non comparées (week-end, saisons…)`;
-    $('others').lastElementChild.textContent = `Le relevé n'en donne pas le prix, souvent parce qu'il change selon le jour ou la saison : ${others.map((o) => `${o.f} ${o.o}`).join(' ; ')}.`;
+    $('others').lastElementChild.textContent = `Leur prix n'est pas dans nos sources, souvent parce qu'il change selon le jour ou la saison : ${others.map((o) => `${o.f} ${o.o}`).join(' ; ')}.`;
     $('date').textContent = frDate(data.releve);
     $('tempo-date').textContent = tempo ? `, barème du ${frDate(tempo.effet)}` : ' : indisponibles pour le moment';
   }
