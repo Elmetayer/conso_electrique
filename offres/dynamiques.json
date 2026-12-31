@@ -1,0 +1,16 @@
+{
+ "source": "Médiateur national de l'énergie (energie-info.fr)",
+ "url": "https://www.energie-info.fr/fiche_pratique/quest-ce-quune-offre-a-tarification-dynamique/",
+ "lu": "2026-12-31",
+ "maj": "2026-02-10",
+ "fournisseurs": [
+  {
+   "nom": "FRANK",
+   "site": "https://www.frankenergie.fr/fr/tarification-dynamique"
+  },
+  {
+   "nom": "SOBRY",
+   "site": "https://www.sobry.co/particulier"
+  }
+ ]
+}
