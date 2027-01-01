@@ -34,6 +34,9 @@ export function chooseManual(raw, name, tariff, { ranges, own }) {
   return { ...EMPTY, kind: 'rules', rules: tariff, ranges: formatRanges(ranges), offer };
 }
 
+/** Tarif trouvé par l'application (prix idéal), gardé sous son nom comme une offre. */
+export const chooseFound = (raw, name, tariff) => ({ ...EMPTY, kind: 'rules', rules: tariff, offer: { name, ranges: raw.offer?.ranges ?? null, before: raw.offer ? raw.offer.before : raw } });
+
 /** Saisie modifiée à la main : l'offre garde son nom, et le dit si ses prix ont changé. */
 export const editOffer = (offer, raw) => ({ ...raw, ...(offer ? { offer: offer.manual ? offer : { ...offer, modified: true } } : {}) });
 

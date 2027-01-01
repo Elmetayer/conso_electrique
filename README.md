@@ -34,7 +34,7 @@ L'import de fichier n'utilise pas le relais : il est traité entièrement dans l
 
 **Un seul jeu de données à la fois :** le bloc de chargement (compteur ou fichier) se réduit à une ligne une fois les données affichées.
 
-**Cinq onglets, un à la fois :** Conso, Décomposer, Coût de ma consommation (« Prix » sur petit écran), Tension et Batterie (barre en bas de l'écran sur téléphone, en haut sur ordinateur). Les réglages de la carte sont dans Conso, où ils servent aussi à la comparaison de deux compteurs.
+**Cinq onglets, un à la fois :** Conso, Décomposer, Coût de ma consommation (« Prix » sur petit écran), Tension et Batterie (barre en bas de l'écran sur téléphone, en haut sur ordinateur). « Coût de ma consommation » a deux blocs : « Face au prix spot » (saisie de son tarif) et « Face à une autre offre » (second tarif, prix idéal). Les réglages de la carte sont dans Conso, où ils servent aussi à la comparaison de deux compteurs.
 
 **Passer de l'application à la documentation :** les mesures affichées ne vivent qu'en mémoire. `web/src/pages.js` ouvre donc `docs.html` et `algorithme.html` à la place de l'application, sans recharger la page, puis la réaffiche telle quelle. Actualiser la page efface toujours les mesures.
 
