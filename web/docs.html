@@ -242,7 +242,7 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
       <h4>Ce que valent ces chiffres</h4>
       <ul>
         <li><strong>« Explique 80 % des variations »</strong> (le R²) : 100 % voudrait dire que la courbe suffit à prédire votre consommation, 0 % qu'elle n'apprend rien. Pour la température, on parle des variations d'un jour à l'autre ; pour un autre signal, des variations à heure égale.</li>
-        <li><strong>La marge « ± »</strong> est un intervalle à 95 %. Elle réunit l'incertitude sur la pente, élargie parce que deux jours voisins se ressemblent, et celle sur le seuil.</li>
+        <li><strong>La marge « ± »</strong> est un intervalle à 95 %. Elle réunit l'incertitude sur la pente, élargie parce que deux jours voisins se ressemblent, et celle sur le seuil. Pour la climatisation, elle est un peu optimiste : dans nos simulations, la vraie valeur y tombait 8 à 9 fois sur 10.</li>
         <li><strong>Une part n'est retenue que si elle est nette</strong> : sa pente doit dépasser 2,5 fois son incertitude (3,5 fois pour une climatisation cherchée automatiquement). Sinon, elle reste dans « Reste », et la note sous le résultat le dit pour la climatisation.</li>
         <li><strong>Un reste parfois négatif</strong> : la part estimée est une moyenne. Un jour où vous avez moins chauffé que d'habitude, elle peut dépasser la consommation réelle. La borner fausserait le total, donc OptiWatt la laisse telle quelle.</li>
       </ul>
