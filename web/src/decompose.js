@@ -18,10 +18,11 @@ const MINUTE = 60_000;
 const DAY = 86_400_000;
 const MIN_DAYS = 14; // en dessous, une régression par jour ne dit rien
 const SIDE_DAYS = 5; // jours nécessaires de part et d'autre d'un seuil de température
+const CLEAR_KINK = 9; // gain d'ajustement (≈ 3 écarts types) pour croire à un seuil trouvé sur une période froide
 const DEFAULT_THRESHOLD = 15; // °C, si les données ne permettent pas de le trouver
 const T_MIN = 2.5; // une part n'est retenue que si sa pente dépasse 2,5 fois son erreur type
 const T_MIN_COOLING = 3.5; // plus strict : le seuil haut est cherché en plus
-const COOLING_FROM = 20; // °C, moyenne du jour : plus bas seuil de climatisation essayé
+export const COOLING_FROM = 20; // °C, moyenne du jour : plus bas seuil de climatisation essayé
 const COOLING_TO = 27;
 const DEFAULT_COOLING = 22; // °C, si presque tous les jours sont chauds
 const MILD_FROM = 15; // °C : sans chauffage détecté, les jours plus froids ne servent pas de référence à la climatisation
@@ -104,12 +105,27 @@ function bestLimit(days, y, limits, effect) {
 /** Jours qui servent à mesurer la climatisation : ceux où on ne chauffe pas. */
 const isMild = (T, heat) => T >= (heat?.limit ?? MILD_FROM);
 
+/** Seuil supposé : effet, sur le total, d'un vrai seuil plus bas ou plus haut de 2 °C. Il s'ajoute à la marge. */
+function assumedSpread(days, y, best, effect) {
+  const total = (p) => p.fit.coef[1] * days.reduce((s, d) => s + effect(d.T, p.limit), 0);
+  return Math.max(...[-2, 2].map((by) => bestLimit(days, y, [best.limit + by], effect)).filter(Boolean).map((p) => Math.abs(total(p) / total(best) - 1)));
+}
+
 function fitHeating(days, y, threshold) {
   const enough = (limit) => days.filter((d) => d.T < limit).length >= SIDE_DAYS;
   const candidates = threshold != null ? [threshold].filter(enough)
     : range(10, 20, 0.5).filter((limit) => enough(limit) && days.filter((d) => d.T >= limit).length >= SIDE_DAYS);
-  const assumed = threshold == null && !candidates.length;
-  const best = bestLimit(days, y, assumed ? [DEFAULT_THRESHOLD].filter(enough) : candidates, below);
+  let best = bestLimit(days, y, candidates, below);
+  let assumed = false;
+  // Période d'hiver : si aucun jour n'est assez doux, le « meilleur » seuil tombe juste sous la température maximale et
+  // le chauffage est très sous-estimé. On ne garde ce seuil que si la consommation devient nettement plate au-dessus.
+  if (threshold == null && days.filter((d) => d.T >= DEFAULT_THRESHOLD).length < SIDE_DAYS) {
+    const straight = bestLimit(days, y, [DEFAULT_THRESHOLD].filter(enough), below);
+    if (straight && !(best && straight.fit.sse > best.fit.sse * (1 + CLEAR_KINK / (days.length - 3)))) {
+      best = { ...straight, spread: assumedSpread(days, y, straight, below) };
+      assumed = true;
+    }
+  }
   return best && significant(best.fit.coef[1], best.fit.se[1]) ? { ...best, assumed } : null;
 }
 
@@ -123,7 +139,8 @@ function fitCooling(allDays, allY, heat, threshold) {
   const candidates = threshold != null ? [threshold].filter(hot) : range(COOLING_FROM, COOLING_TO, 0.5).filter((limit) => hot(limit) && mild(limit));
   // Sans assez de jours à 22 °C ou moins, le meilleur seuil serait trop haut : une partie de la climatisation passerait en reste.
   const assumed = threshold == null && !mild(DEFAULT_COOLING) && hot(DEFAULT_COOLING);
-  const best = days.length >= 2 * SIDE_DAYS ? bestLimit(days, y, assumed ? [DEFAULT_COOLING] : candidates, above) : null;
+  let best = days.length >= 2 * SIDE_DAYS ? bestLimit(days, y, assumed ? [DEFAULT_COOLING] : candidates, above) : null;
+  if (best && assumed) best = { ...best, spread: assumedSpread(days, y, best, above) };
   if (!best) return { cool: null, problem: 'mild' };
   // Seuil donné par l'utilisateur : il dit avoir une climatisation, et rien n'a été cherché.
   if (!significant(best.fit.coef[1], best.fit.se[1], threshold != null ? T_MIN : T_MIN_COOLING)) return { cool: null, problem: 'unclear' };
