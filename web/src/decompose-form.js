@@ -2,7 +2,7 @@
 // Les calculs sont dans decompose.js, les graphiques dans charts.js.
 import { isoDay } from './data.js';
 import { bindFileImport } from './import-form.js';
-import { decompose, decompositionCsv, demoDevice, demoTemperature, partsByPeriod, partsBySlot } from './decompose.js';
+import { COOLING_FROM, decompose, decompositionCsv, demoDevice, demoTemperature, partsByPeriod, partsBySlot } from './decompose.js';
 import { statusLine } from './progress.js';
 import { DEPARTMENTS, fetchTemperature } from './temperature.js';
 import { priceRange } from './prices.js';
@@ -10,7 +10,7 @@ import { PART_COLORS, exportCsv, partsPeriodChart, partsProfileChart, signalScat
 
 const MAX_DEVICES = PART_COLORS.device.length;
 const DEPT_KEY = 'optiwatt.departement';
-const LABELS = { heat: 'Lié au froid (chauffage…)', cool: 'Lié à la chaleur (climatisation…)', signal: 'Lié au signal', rest: 'Reste' };
+const LABELS = { heat: 'Lié au froid (chauffage…)', cool: 'Lié à la climatisation', signal: 'Lié au signal', rest: 'Reste' };
 const fmt = (n, d = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
 const dmy = (iso) => iso.split('-').reverse().join('/');
 const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
@@ -182,12 +182,7 @@ export function mountDecompose(root, { store, cache, getState, width, isShown })
       opposite: 'Ta consommation baisse quand ce signal monte : aucune part ne lui est attribuée.',
     }[model.problem];
     const { fit } = model;
-    const noCooling = !isTemperature() || !fit || fit.cool ? '' : {
-      mild: ' Climatisation : pas assez de jours chauds dans la période pour la mesurer.',
-      unclear: cooling.value ? ` Climatisation : ta consommation n'augmente pas nettement au-dessus de ${cooling.value} °C.` : ' Climatisation : aucune hausse nette de la consommation les jours chauds.',
-      off: '',
-    }[fit.coolProblem];
-    if (text) return { text: text + (noCooling ?? ''), kind: 'error' };
+    if (text) return { text, kind: 'error' };
     const partial = model.known < 0.999 ? ` Calcul limité aux ${days} jours où ${isTemperature() ? 'la température' : 'le signal'} est connu${isTemperature() ? 'e' : ''}.${latest}` : '';
     if (!isTemperature()) {
       return { text: `Quand le signal augmente de 1, ta puissance augmente d'environ ${fmt(fit.slope, Math.abs(fit.slope) < 10 ? 2 : 0)} W. Il explique ${fmt(fit.r2 * 100)} % des variations de consommation à heure égale. Sa part est comptée à partir de son niveau le plus bas (${fmt(fit.floor, 1)}).${partial}` };
@@ -199,10 +194,25 @@ export function mountDecompose(root, { store, cache, getState, width, isShown })
     bits.push(`Un jour sans ${without}, tu consommes environ ${fmt(fit.base, 1)} kWh${devices.length ? ', appareils mesurés déduits' : ''}.`);
     bits.push(`La température explique ${fmt(fit.r2 * 100)} % des variations d'un jour à l'autre.`);
     return {
-      text: bits.join(' ') + noCooling + completed + partial,
+      text: bits.join(' ') + completed + partial,
       warning: [fit.heat?.assumed ? `La période compte trop peu de jours doux pour trouver le seuil de chauffage : ${fmt(fit.heat.limit)} °C est supposé, et la part du chauffage en dépend beaucoup. Charge une période avec des jours au-dessus de 18 °C, ou choisis le seuil toi-même.` : '',
         fit.cool?.assumed ? `Presque tous les jours de la période sont chauds : le seuil de climatisation (${fmt(fit.cool.limit)} °C) est supposé. Charge une période avec des jours plus doux, ou choisis le seuil toi-même.` : ''].filter(Boolean).join(' '),
     };
+  }
+
+  /** Chauffage et climatisation figurent toujours dans le tableau : lignes de ceux qui ne sont pas comptés, avec la raison. */
+  function missingParts({ model }) {
+    if (!isTemperature() || !model?.fit) return [];
+    const { fit, scatter } = model;
+    const row = (key, why, kWh = null) => ({ key, name: LABELS[key], color: PART_COLORS[key], kWh, share: kWh, why });
+    const rows = [];
+    if (!fit.heat) rows.push(row('heat', 'non détectée : pas de hausse nette les jours froids'));
+    if (!fit.cool && fit.coolProblem !== 'off') {
+      rows.push(!scatter.some((d) => d.x > (+cooling.value || COOLING_FROM)) ? row('cool', 'aucun jour chaud dans la période', 0)
+        : fit.coolProblem === 'mild' ? row('cool', 'non mesurable : trop peu de jours chauds')
+          : row('cool', `non détectée : pas de hausse nette ${cooling.value ? `au-dessus de ${cooling.value} °C` : 'les jours chauds'}`));
+    }
+    return rows;
   }
 
   function renderTable(series, total) {
@@ -211,8 +221,8 @@ export function mountDecompose(root, { store, cache, getState, width, isShown })
     const origin = { device: 'mesurée', rest: 'non attribuée' };
     for (const p of series) {
       const tr = document.createElement('tr');
-      const cells = [p.name, `${p.margin ? '≈ ' : ''}${fmt(p.kWh, total < 100 ? 1 : 0)} kWh`, `${fmt(p.share * 100)} %`,
-        origin[p.key] ?? `estimée, à ± ${fmt(p.margin, p.margin < 10 ? 1 : 0)} kWh`];
+      const cells = [p.name, p.kWh == null ? '–' : `${p.margin ? '≈ ' : ''}${fmt(p.kWh, total < 100 ? 1 : 0)} kWh`, p.share == null ? '–' : `${fmt(p.share * 100)} %`,
+        p.why ?? origin[p.key] ?? `estimée, à ± ${fmt(p.margin, p.margin < 10 ? 1 : 0)} kWh`];
       cells.forEach((text, i) => {
         const td = document.createElement('td');
         if (i === 1 || i === 2) td.className = 'num';
@@ -270,7 +280,8 @@ export function mountDecompose(root, { store, cache, getState, width, isShown })
       note?.warning,
       result.over > 0.05 ? `Sur ${fmt(result.over * 100)} % des mesures, les appareils consomment plus que le compteur : vérifie l'unité et l'heure de leurs fichiers.` : '',
     ].filter(Boolean).join(' '));
-    renderTable(series, result.totalKWh);
+    const order = ['device', 'heat', 'cool', 'signal', 'rest'];
+    renderTable([...series, ...missingParts(result)].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key)), result.totalKWh);
 
     const w = width();
     const scatter = result.model?.scatter;
