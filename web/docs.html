@@ -521,6 +521,7 @@ part du signal     = pente × (signal − son niveau le plus bas)</code></pre>
         <tr><td><code>IP_DAILY_LIMIT</code></td><td><code>12</code></td><td>Appels par jour et par IP cliente.</td></tr>
         <tr><td><code>GLOBAL_DAILY_LIMIT</code></td><td><code>100</code></td><td>Appels par jour pour tout le relais.</td></tr>
         <tr><td><code>STATE_DIR</code></td><td>volume Railway</td><td>Dossier où enregistrer les compteurs du jour et les historiques chiffrés. Sans volume ni valeur, les compteurs repartent à zéro à chaque redémarrage et l'historique est désactivé.</td></tr>
+        <tr><td><code>PUBLICATION_HOUR</code></td><td><code>6</code></td><td>Heure de Paris avant laquelle la veille n'est pas proposée, faute d'être publiée.</td></tr>
         <tr><td><code>API_MAX_DAYS</code></td><td><code>730</code></td><td>Profondeur supposée de la courbe de charge chez Enedis, en jours : borne la période proposée.</td></tr>
         <tr><td><code>MIN_INTERVAL</code></td><td><code>2</code></td><td>Secondes entre deux appels.</td></tr>
         <tr><td><code>BLOCK_PAUSE_HOURS</code></td><td><code>24</code></td><td>Durée de la pause générale après un blocage, en heures.</td></tr>
@@ -600,6 +601,10 @@ npm run build     # sortie dans web/dist</code></pre>
         <dd>conso.boris.sh refuse l'IP du relais. Ce n'est pas un problème de token. Il est inutile d'insister : utilisez l'import de fichier, ou lancez le relais sur votre machine (§ 12, « Limite connue »).</dd>
         <dt><strong>« Le relais est injoignable »</strong></dt>
         <dd>Vérifiez l'URL, ou ouvrez <code>…/healthz</code> : le service Railway est peut-être en cours de redéploiement.</dd>
+        <dt><strong>« La courbe du … n'est pas encore publiée par Enedis »</strong></dt>
+        <dd>Enedis met en ligne la courbe de la veille dans la matinée. Les autres jours demandés sont chargés normalement ; revenez plus tard pour celui-là. Avant 6 h, la veille n'est pas proposée.</dd>
+        <dt><strong>« Enedis ne fournit pas de courbe du … »</strong></dt>
+        <dd>Enedis a répondu qu'il n'a pas la courbe de charge de ces jours plus anciens. C'est parfois passager : réessayez un autre jour. Vérifiez aussi dans votre espace client que la consommation horaire de ces jours y figure.</dd>
         <dt><strong>« Aucune donnée sur cette période »</strong></dt>
         <dd>La collecte de la courbe de charge n'est pas activée, ou la période ne contient que la journée en cours.</dd>
         <dt><strong>Le fichier importé n'est pas reconnu</strong></dt>

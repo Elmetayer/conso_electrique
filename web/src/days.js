@@ -103,3 +103,17 @@ export function proposeRange(days, plage, calls) {
   }
   return null;
 }
+
+/** Explique les tranches sans aucune courbe : veille pas encore publiée, ou jours plus anciens. '' s'il n'y en a pas. */
+export function absentNote(chunks, today) {
+  const fr = (d) => d.split('-').reverse().join('/');
+  const label = ({ dateDebut, dateFin }) => {
+    const last = previousDay(dateFin);
+    return last === dateDebut ? `du ${fr(last)}` : `du ${fr(dateDebut)} au ${fr(last)}`;
+  };
+  return chunks.map((c) => (isRecent(c, today)
+    ? `la courbe ${label(c)} n'est pas encore publiée par Enedis, réessaie plus tard dans la journée`
+    : `Enedis ne fournit pas de courbe ${label(c)}`)).join(' ; ');
+}
+/** Vrai si toute la tranche est récente : l'absence de mesures y est normale pendant quelque temps. */
+export const isRecent = ({ dateDebut }, today) => dateDebut > shift(today, -SETTLED_DAYS);

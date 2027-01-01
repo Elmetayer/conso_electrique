@@ -28,8 +28,9 @@ export async function fetchLoadCurve({ prm, token, dateDebut, dateFin, baseUrl }
   try { body = await res.json(); } catch { /* corps non JSON */ }
 
   if (!res.ok) {
-    if (body?.code) throw new Error(body.message); // refus du relais lui-même : le message suffit
-    const detail = body?.message ? ` (${body.message})` : '';
+    if (body?.code) throw Object.assign(new Error(body.message), { code: body.code }); // le message du relais suffit
+    const reason = body?.error?.error_description ?? body?.message; // le motif d'Enedis, s'il est transmis
+    const detail = reason ? ` (${reason})` : '';
     const messages = {
       400: 'Requête invalide : vérifiez le PRM (14 chiffres) et les dates',
       401: "Token invalide ou sans accès à ce PRM",

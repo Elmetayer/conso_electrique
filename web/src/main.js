@@ -2,7 +2,7 @@ import './compat.js';
 import './style.css';
 import { aggregate, apiRange, isoDay, marginals, mergePoints, stepMinutes, summarize, toCsv } from './data.js';
 import { eraseHistory, fetchBudget, fetchHistory, fetchLoadCurve, tokenPrms } from './api.js';
-import { addDays, countDays, missingChunks, nextDay, pointsOf, previousDay, proposeRange, reachableDays, recentDays } from './days.js';
+import { absentNote, addDays, countDays, isRecent, missingChunks, nextDay, pointsOf, previousDay, proposeRange, reachableDays, recentDays } from './days.js';
 import { COMPARE_COLORS, ECO_COLORS, ECO_LABELS, batteryProfileChart, compareProfileChart, batteryWeekChart, capturedChart, coverageChart, lifetimeChart, sweepChart, dailyCostChart, exportCsv, exportPng, exportSvg, fmtCo2, longHeatmap, monthHeatmap, peakDaysChart, placeholder, profileChart, tensionChart, timelineChart } from './charts.js';
 import { demoPoints } from './demo.js';
 import { bindFileImport } from './import-form.js';
@@ -86,27 +86,31 @@ async function fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus = ()
   // Jours récents incomplets : affichés faute de mieux, mais redemandés
   const series = history ? [pointsOf(Object.fromEntries(history.provisoires.map((d) => [d, history.jours[d]])), dateDebut, dateFin)] : [];
   let calls = 0; let relayHits = 0; let stopped = null;
+  const absent = []; // tranches pour lesquelles Enedis n'a pas de courbe
   for (const [i, c] of chunks.entries()) {
     onStatus(chunks.length > 1 ? `Récupération des données… (tranche ${i + 1} sur ${chunks.length})` : 'Récupération des données…', '', [i, chunks.length]);
     try {
       const pts = await fetchLoadCurve({ prm, token, dateDebut: c.dateDebut, dateFin: c.dateFin, baseUrl: proxy });
       calls += 1;
       if (pts.fromRelayCache) relayHits += 1;
+      if (!pts.length) absent.push(c);
       series.push(pts);
       days = addDays(days, pts, c, today);
       kept.set(key, recentDays(days));
     } catch (err) {
+      if (err.code === 'courbe_absente') { calls += 1; absent.push(c); continue; } // les autres tranches peuvent aboutir
       stopped = err;
       break;
     }
   }
+  const missing = absentNote(absent, today);
   const points = mergePoints([pointsOf(days, dateDebut, dateFin), ...series]);
-  if (!points.length) throw stopped ?? new Error('Aucune donnée sur cette période (Enedis publie les données de la veille chaque matin).');
+  if (!points.length) throw stopped ?? new Error(missing ? `Aucune donnée à afficher : ${missing}.` : 'Aucune donnée sur cette période (Enedis publie les données de la veille chaque matin).');
   const origin = stopped ? ` — période incomplète : ${stopped.message}`
     : !calls ? ` — déjà ${history ? 'enregistrées' : 'chargées'}, aucun nouvel appel`
     : relayHits === calls ? ' — servies par le cache du relais, sans nouvel appel à Enedis'
     : chunks.length > 1 ? ` — ${calls} appels au relais` : '';
-  return { points, origin, partial: Boolean(stopped) };
+  return { points, origin: missing ? `${origin} — ${missing}` : origin, partial: Boolean(stopped) || absent.some((c) => !isRecent(c, today)) };
 }
 
 // ---------- Utilitaires d'affichage ----------
