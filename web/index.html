@@ -97,14 +97,20 @@
       <div class="progress-rows sources" data-sources aria-label="Chargement des données externes" role="group" hidden></div>
       <h2 class="view-title" data-view-title></h2>
       <div class="kpis" data-kpis data-in="conso"></div>
-      <div class="tariff-box" data-in="prix">
+      <div class="cost-head" data-in="prix">
+        <div class="seg" role="radiogroup" aria-label="Comparer le coût de ma consommation">
+          <label><input type="radio" name="cost-mode" value="spot" checked /> Face au prix spot</label>
+          <label><input type="radio" name="cost-mode" value="offre" /> Face à une autre offre</label>
+        </div>
+      </div>
+      <div class="tariff-box" data-in="prix-spot">
         <h3>Mon tarif</h3>
         <p class="market-note">Le prix TTC du kWh indiqué sur ta facture. Ta consommation est valorisée à ce tarif, en plus du prix de gros, et la simulation de batterie part de lui. Il est gardé sur cet appareil.</p>
         <div class="offer-chosen" data-offer-chosen tabindex="-1" hidden></div>
         <div class="tariff-form" data-tariff></div>
         <div class="offers" data-offers></div>
       </div>
-      <div class="kpis" data-kpis-price data-in="prix"></div>
+      <div class="kpis" data-kpis-price data-in="prix-spot"></div>
       <p class="placeholder" data-view-empty role="status" hidden></p>
       <div class="conso-head" data-in="conso">
         <div class="seg" role="radiogroup" aria-label="Courbes affichées">
@@ -226,8 +232,10 @@
           </div>
         </div>
       </section>
-      <section class="block market" data-block="prix" data-market hidden>
+      <section class="block market" data-block="prix-spot" data-market hidden>
         <p class="market-note" data-market-note></p>
+        <h3>Ton tarif face au prix de gros <span class="tariff-name" data-my-name></span></h3>
+        <div class="offer-result" data-offer-result></div>
         <div class="market-head">
           <h3>Ta consommation face au prix</h3>
           <label class="inline" data-week-wrap hidden>Semaine affichée <select data-week></select></label>
@@ -236,22 +244,36 @@
         <h3>Ton prix capté et celui de la consommation française, <span data-captured-unit>par jour</span></h3>
         <p class="market-note">Même calcul pour les deux : moyenne des prix day-ahead pondérée par le volume consommé. Point plein : pondérée par <strong>ta</strong> consommation (orange si plus cher que la France, bleu sinon). Point creux : pondérée par la consommation nationale, sur les mêmes créneaux.</p>
         <div class="chart" data-captured></div>
-        <h3>Ton tarif face au prix de gros</h3>
-        <div class="offer-result" data-offer-result></div>
-        <div class="tariff-box ideal" data-ideal-price>
-          <h3>Tarif idéal pour ta consommation</h3>
-          <p class="market-note">Quelle forme de tarif donnerait la facture la plus basse, sans changer tes habitudes ? L'application compare un prix unique, plusieurs plages, des prix par saison et des prix qui suivent le marché, tous calés sur le prix de gros. <a href="docs.html#tarif-ideal">Comment est-ce calculé ?</a></p>
-          <div class="inline-controls">
-            <label class="inline">Réseau, taxes et marge (€/kWh TTC) <input data-ideal-fixed inputmode="decimal" autocomplete="off" placeholder="d'après mon tarif" /></label>
-            <button type="button" class="small" data-ideal-run>Chercher le tarif idéal</button>
-          </div>
-          <span class="status" data-ideal-status role="status"></span>
-          <div data-ideal-result></div>
-        </div>
         <h3>Profil journalier moyen</h3>
         <div class="chart" data-profile></div>
         <h3>Coût au prix de gros, par jour</h3>
         <div class="chart" data-daily></div>
+      </section>
+      <section class="block" data-block="prix-offre">
+        <div class="tariff-box">
+          <h3>Ton tarif</h3>
+          <p class="market-note" data-my-recap></p>
+          <div class="actions"><button type="button" class="ghost small" data-my-edit>Modifier mon tarif</button></div>
+        </div>
+        <div class="tariff-box">
+          <h3>L'autre tarif</h3>
+          <p class="market-note">Choisis une offre du marché, ou saisis ses prix. « Mon tarif » et la simulation de batterie ne changent pas.</p>
+          <div class="offer-chosen" data-alt-chosen tabindex="-1" hidden></div>
+          <div class="offers" data-alt-offers></div>
+          <div class="tariff-form" data-alt-form></div>
+        </div>
+        <h3>Ton tarif face à l'autre</h3>
+        <div class="offer-result" data-alt-result></div>
+        <div class="tariff-box ideal" data-ideal-price>
+          <h3>Prix idéal pour ta consommation</h3>
+          <p class="market-note">Quelle forme de tarif donnerait la facture la plus basse, sans changer tes habitudes ? L'application compare un prix unique, plusieurs plages, des prix par saison et des prix qui suivent le marché, tous calés sur le prix de gros. Chaque prix est la somme de deux parts : le coût de marché de la plage, et un coût fixe par kWh (réseau, taxes et marge) qui est le même partout. <a href="docs.html#tarif-ideal">Comment est-ce calculé ?</a></p>
+          <div class="inline-controls">
+            <label class="inline">Coût fixe ajouté (€/kWh TTC) <input data-ideal-fixed inputmode="decimal" autocomplete="off" placeholder="d'après mon tarif" /></label>
+            <button type="button" class="small" data-ideal-run>Chercher le prix idéal</button>
+          </div>
+          <span class="status" data-ideal-status role="status"></span>
+          <div data-ideal-result></div>
+        </div>
       </section>
       <section class="block tension" data-block="tension" data-tension hidden>
         <p class="market-note">Deux signaux publiés par RTE : <strong>Ecowatt</strong> (par heure : vert, orange si le système est tendu, rouge s'il est très tendu) et le <strong>déséquilibre du système</strong> (écart entre production et consommation, en MW). Une demi-heure est « en tension » si Ecowatt est orange ou rouge, ou si le déficit dépasse le seuil.</p>
@@ -299,7 +321,7 @@
           <div class="seg bmode" role="radiogroup" aria-label="Tarif utilisé pour la simulation">
             <label><input type="radio" name="bmode" value="current" checked /> Mon tarif actuel</label>
             <label><input type="radio" name="bmode" value="other" /> Un autre tarif</label>
-            <label><input type="radio" name="bmode" value="advice" /> Conseil</label>
+            <label><input type="radio" name="bmode" value="advice" /> Écart à viser</label>
             <label><input type="radio" name="bmode" value="ideal" /> Tarif idéal</label>
           </div>
           <p class="market-note" data-bmode-note></p>
@@ -325,7 +347,7 @@
               <label>Capacité utile (kWh) <input name="capacityKWh" type="number" min="0.5" step="0.5" value="5" /></label>
               <label>Puissance max (kW) <input name="powerKW" type="number" min="0.1" step="0.1" value="2.5" /><small>charge et décharge</small></label>
               <label>Rendement (%) <input name="roundTrip" type="number" min="50" max="100" step="1" value="92" /><small>part de l'énergie chargée qui est restituée</small></label>
-              <label>Prix de la batterie installée (€) <input name="batteryPrice" type="number" min="0" step="100" placeholder="facultatif" /><small>pour le temps de retour, le conseil et le tarif idéal</small></label>
+              <label>Prix de la batterie installée (€) <input name="batteryPrice" type="number" min="0" step="100" placeholder="facultatif" /><small>pour le temps de retour, l'écart à viser et le tarif idéal</small></label>
             </div>
           </fieldset>
           <fieldset>
