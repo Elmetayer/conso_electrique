@@ -48,11 +48,6 @@ export function offerCondition(o) {
 /** Puissances (kVA) proposées dans le relevé, croissantes. */
 export const offerPowers = (data) => [...new Set(data.offres.map((o) => o.kva))].sort((a, b) => a - b);
 
-/** Offre -> tarif utilisable partout dans l'application ; `ranges` : heures creuses du compteur. */
-export const offerTariff = (o, ranges) => (o.opt === 'base'
-  ? { kind: 'base', base: o.base, ranges: [] }
-  : { kind: 'hchp', hp: o.hp, hc: o.hc, ranges });
-
 /** Consommation ramenée à une année : { days, kwh, hcShare }. */
 export function yearlyUse(points, ranges) {
   const s = summarizeTariff(attachTariff(points, { kind: 'hchp', hp: 1, hc: 1, ranges }), { kind: 'hchp', hp: 1, hc: 1 });

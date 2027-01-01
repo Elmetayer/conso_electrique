@@ -39,7 +39,7 @@ export function tempoTariff(tempo, points) {
   const p = tempo.prix;
   return {
     kind: 'rules', name: 'Tempo', dayStart: 360,
-    calendar: { default: 'bleu', days: Object.fromEntries(Object.entries(tempo.jours).filter(([d]) => d >= from && d <= to)) },
+    calendar: { default: 'bleu', from: tempo.debut, to: tempo.fin, days: tempo.jours },
     rules: [
       { label: 'Rouge, heures creuses', when: { colors: ['rouge'], ranges: night }, price: p.rouge.hc },
       { label: 'Rouge, heures pleines', when: { colors: ['rouge'] }, price: p.rouge.hp },

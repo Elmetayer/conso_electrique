@@ -340,6 +340,11 @@ section.block { margin: 0; }
 .tariff-box .actions { margin-top: 0.6rem; }
 .offers { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 0.8rem; }
 .offers [data-load] { margin-top: 0.5rem; }
+.offer-chosen { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; border-radius: 8px; padding: 0.6rem 0.75rem; margin: 0.7rem 0 0; font-size: 0.9rem; line-height: 1.5; }
+.offer-chosen:focus { outline: none; }
+.offer-chosen p { margin: 0 0 0.4rem; }
+.tariff-box { scroll-margin-top: 7rem; }
+.offers-table tr.picked td { background: #f0fdf4; }
 .offers h4 { margin: 0 0 0.3rem; font-size: 0.95rem; }
 [data-offers] .inline-controls { margin: 0.4rem 0; }
 .offers-table td { vertical-align: top; }

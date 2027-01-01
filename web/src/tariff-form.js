@@ -100,7 +100,8 @@ export function mountTariffForm(el, { onChange }) {
     /** Remplit la saisie ; les lignes en cours d'édition ne sont pas reconstruites si rien ne change. */
     set(raw) {
       for (const k of FIELDS) { const v = raw[k] ?? (k === 'kind' ? 'base' : ''); if (field(k).value !== v) field(k).value = v; }
-      if (raw.rules) { rules = raw.rules; rulesForm.set(rules); }
+      rules = raw.rules ?? null;
+      if (rules) rulesForm.set(rules);
       const text = raw.ranges || DEFAULT_RANGES;
       if (!rowsEl.children.length || text !== rangesText()) {
         rowsEl.replaceChildren();
