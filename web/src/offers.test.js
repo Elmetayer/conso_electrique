@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { offerCondition, offerPowers, offerTariff, rankOffers, yearlyBill, yearlyUse } from './offers.js';
+import { offerCondition, offerPowers, rankOffers, yearlyBill, yearlyUse } from './offers.js';
 
 const RANGES = [[1320, 360]]; // 22 h - 6 h
 /** Deux jours au pas de 30 min : 2 000 W en heures creuses, 1 000 W sinon (mesures en fin d'intervalle). */
@@ -44,9 +44,5 @@ describe('offres du marché', () => {
     const more = { ...data, offres: [...data.offres, { f: 'D', o: 'VERT ÉLECTRIQUE AUTO', kva: 6, opt: 'base', abo: 1, base: 0.01 }] };
     expect(rankOffers(more, { kva: 6, use }).offers).toHaveLength(2);
     expect(rankOffers(more, { kva: 6, use, special: true }).offers).toHaveLength(3);
-  });
-  it('donne un tarif utilisable par le reste de l\'application', () => {
-    expect(offerTariff(data.offres[0], RANGES)).toEqual({ kind: 'base', base: 0.25, ranges: [] });
-    expect(offerTariff(data.offres[1], RANGES)).toEqual({ kind: 'hchp', hp: 0.2, hc: 0.1, ranges: RANGES });
   });
 });

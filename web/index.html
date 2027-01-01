@@ -99,6 +99,7 @@
       <div class="tariff-box" data-in="prix">
         <h3>Mon tarif</h3>
         <p class="market-note">Le prix TTC du kWh indiqué sur ta facture. Ta consommation est valorisée à ce tarif, en plus du prix de gros, et la simulation de batterie part de lui. Il est gardé sur cet appareil.</p>
+        <div class="offer-chosen" data-offer-chosen tabindex="-1" hidden></div>
         <div class="tariff-form" data-tariff></div>
         <div class="offers" data-offers></div>
       </div>
@@ -302,6 +303,8 @@
           </div>
           <p class="market-note" data-bmode-note></p>
           <div data-bcurrent></div>
+          <div class="offer-chosen" data-boffer-chosen tabindex="-1" hidden></div>
+          <div class="offers" data-boffers hidden></div>
           <div class="tariff-form" data-btariff-form hidden></div>
           <div class="actions"><button type="button" class="ghost small" data-bcurrent-edit>Modifier mon tarif</button><button type="button" class="ghost small" data-bcopy>Repartir de mon tarif actuel</button></div>
         </div>
