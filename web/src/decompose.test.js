@@ -40,7 +40,7 @@ describe('fitTemperature', () => {
     expect(f.heat.slope).toBeCloseTo(2, 1);
     expect(f.base).toBeCloseTo(8, 0);
     expect(f.cool).toBeNull();
-    expect(f.assumed).toBe(false);
+    expect(f.heat.assumed).toBe(false);
   });
   it('ajoute la climatisation quand elle se voit', () => {
     const f = fitTemperature(year.map((T, i) => ({ T, kWh: 8 + 2 * Math.max(0, 15 - T) + 1.5 * Math.max(0, T - 21) + 0.5 * noise(i + 999) })));
@@ -48,13 +48,35 @@ describe('fitTemperature', () => {
     expect(f.cool.slope).toBeCloseTo(1.5, 0);
     expect(f.heat.slope).toBeCloseTo(2, 1);
   });
+  it("trouve une petite climatisation malgré un chauffage très variable d'un jour à l'autre", () => {
+    const days = year.map((T, i) => ({ T, kWh: 8 + 4 * Math.max(0, 15 - T) * (1 + 0.4 * noise(i + 77)) + Math.max(0, T - 20.5) + 0.5 * noise(i + 999) }));
+    const f = fitTemperature(days);
+    expect(f.cool.slope).toBeCloseTo(1, 0);
+  });
+  it('suit le seuil de climatisation imposé, ou son absence', () => {
+    const days = year.map((T, i) => ({ T, kWh: 8 + 2 * Math.max(0, 15 - T) + 1.5 * Math.max(0, T - 21) + 0.5 * noise(i + 999) }));
+    expect(fitTemperature(days, null, 20).cool.limit).toBe(20);
+    const off = fitTemperature(days, null, false);
+    expect(off.cool).toBeNull(); expect(off.coolProblem).toBe('off'); expect(off.heat.slope).toBeCloseTo(2, 0);
+  });
+  it("dit pourquoi aucune climatisation n'est comptée", () => {
+    const flat = year.map((T, i) => ({ T, kWh: 8 + 2 * Math.max(0, 15 - T) + noise(i + 999) }));
+    expect(fitTemperature(flat).coolProblem).toBe('unclear');
+    expect(fitTemperature(flat.slice(0, 60)).coolProblem).toBe('mild');
+  });
+  it("mesure la climatisation sur un mois d'été seul, avec un seuil supposé", () => {
+    const f = fitTemperature(Array.from({ length: 30 }, (_, i) => 26 + 3 * noise(i)).map((T, i) => ({ T, kWh: 8 + 2 * Math.max(0, T - 22) + 0.3 * noise(i + 999) })));
+    expect(f.heat).toBeNull();
+    expect(f.cool.assumed).toBe(true); expect(f.cool.limit).toBe(22);
+    expect(f.cool.slope).toBeCloseTo(2, 0);
+  });
   it('ne trouve rien sans lien', () => {
     const f = fitTemperature(year.map((T, i) => ({ T, kWh: 8 + noise(i + 999) })));
     expect(f.heat).toBeNull(); expect(f.cool).toBeNull();
   });
   it("signale un seuil supposé quand il n'y a que des jours froids", () => {
     const f = fitTemperature(year.slice(0, 40).map((T, i) => ({ T, kWh: 8 + 2 * (16 - T) + 0.3 * noise(i + 999) })));
-    expect(f.assumed).toBe(true);
+    expect(f.heat.assumed).toBe(true);
     expect(f.heat.limit).toBe(15);
     expect(f.heat.slope).toBeCloseTo(2, 0);
   });
@@ -69,6 +91,20 @@ describe('decompose', () => {
   const total = series(N, 30, (d, i) => 300 + heating(d) + device[i].v + 40 * noise(i));
   const kWh = (f) => series(N, 30, f).reduce((s, p) => s + p.v, 0) / 2000;
 
+  it('répartit chauffage et climatisation aux bonnes heures', () => {
+    const t = daily(365, (i) => 13 - 12 * Math.cos((2 * Math.PI * i) / 365) + 2 * noise(i));
+    const at = (d) => t[dayOf(d)].v;
+    const heat = (d) => (d.getUTCHours() < 8 ? 300 * Math.max(0, 15 - at(d)) : 0);
+    const cool = (d) => (d.getUTCHours() >= 14 && d.getUTCHours() < 20 ? 400 * Math.max(0, at(d) - 22) : 0);
+    const r = decompose(series(365 * 48, 30, (d, i) => 300 + heat(d) + cool(d) + 40 * noise(i)), [], { kind: 'temperature', points: t });
+    const sum = (f) => series(365 * 48, 30, f).reduce((s, p) => s + p.v, 0) / 2000;
+    expect(part(r, 'heat').kWh / sum(heat)).toBeCloseTo(1, 1);
+    expect(part(r, 'cool').kWh / sum(cool)).toBeCloseTo(1, 1);
+    expect(r.parts.reduce((s, p) => s + p.kWh, 0)).toBeCloseTo(r.totalKWh);
+    const noon = partsBySlot(r)[32].values; const night = partsBySlot(r)[6].values; // 16 h et 3 h
+    expect(Math.abs(noon[0])).toBeLessThan(0.02); expect(noon[1]).toBeGreaterThan(0.1);
+    expect(Math.abs(night[1])).toBeLessThan(0.02); expect(night[0]).toBeGreaterThan(0.1);
+  });
   it('soustrait un appareil mesuré', () => {
     const r = decompose(total, [{ name: 'Ballon', points: device }]);
     expect(part(r, 'device').kWh).toBeCloseTo(kWh((_, i) => device[i].v));

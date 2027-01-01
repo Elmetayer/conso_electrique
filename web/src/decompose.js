@@ -21,6 +21,10 @@ const SIDE_DAYS = 5; // jours nécessaires de part et d'autre d'un seuil de temp
 const DEFAULT_THRESHOLD = 15; // °C, si les données ne permettent pas de le trouver
 const T_MIN = 2.5; // une part n'est retenue que si sa pente dépasse 2,5 fois son erreur type
 const T_MIN_COOLING = 3.5; // plus strict : le seuil haut est cherché en plus
+const COOLING_FROM = 20; // °C, moyenne du jour : plus bas seuil de climatisation essayé
+const COOLING_TO = 27;
+const DEFAULT_COOLING = 22; // °C, si presque tous les jours sont chauds
+const MILD_FROM = 15; // °C : sans chauffage détecté, les jours plus froids ne servent pas de référence à la climatisation
 
 /** Moyenne de `series` sur l'intervalle de chaque mesure, ou null si moins de la moitié en est couverte. */
 export function alignSeries(points, series, stepMin = stepMinutes(points)) {
@@ -86,67 +90,76 @@ const above = (T, limit) => Math.max(0, T - limit);
 const range = (from, to, by) => Array.from({ length: Math.floor((to - from) / by) + 1 }, (_, i) => from + i * by);
 const significant = (coef, se, min = T_MIN) => coef > 0 && coef > min * se;
 
+/** Meilleur seuil parmi `limits` : { limit, fit, spread } ; spread = effet, sur le total, des seuils presque aussi bons. */
+function bestLimit(days, y, limits, effect) {
+  const tries = limits.map((limit) => ({ limit, fit: ols(days.map((d) => [effect(d.T, limit)]), y) })).filter((t) => t.fit);
+  if (!tries.length) return null;
+  const best = tries.reduce((a, b) => (b.fit.sse < a.fit.sse ? b : a));
+  const total = ({ limit, fit }) => days.reduce((s, d) => s + fit.coef[1] * effect(d.T, limit), 0);
+  // Seuils presque aussi bons que le meilleur (vraisemblance, 95 %) : l'écart de total qu'ils donnent s'ajoute à la marge.
+  const close = tries.filter((t) => t.fit.sse <= best.fit.sse * (1 + 3.84 / (days.length - 3)));
+  return { ...best, spread: Math.max(...close.map((t) => Math.abs(total(t) / total(best) - 1))) };
+}
+
+/** Jours qui servent à mesurer la climatisation : ceux où on ne chauffe pas. */
+const isMild = (T, heat) => T >= (heat?.limit ?? MILD_FROM);
+
+function fitHeating(days, y, threshold) {
+  const enough = (limit) => days.filter((d) => d.T < limit).length >= SIDE_DAYS;
+  const candidates = threshold != null ? [threshold].filter(enough)
+    : range(10, 20, 0.5).filter((limit) => enough(limit) && days.filter((d) => d.T >= limit).length >= SIDE_DAYS);
+  const assumed = threshold == null && !candidates.length;
+  const best = bestLimit(days, y, assumed ? [DEFAULT_THRESHOLD].filter(enough) : candidates, below);
+  return best && significant(best.fit.coef[1], best.fit.se[1]) ? { ...best, assumed } : null;
+}
+
+/** Les jours chauds ne sont comparés qu'aux jours doux : les écarts de l'hiver, bien plus grands, cacheraient la climatisation. */
+function fitCooling(allDays, allY, heat, threshold) {
+  const keep = allDays.map((d) => isMild(d.T, heat));
+  const days = allDays.filter((_, i) => keep[i]);
+  const y = allY.filter((_, i) => keep[i]);
+  const hot = (limit) => days.filter((d) => d.T > limit).length >= SIDE_DAYS;
+  const mild = (limit) => days.filter((d) => d.T <= limit).length >= SIDE_DAYS;
+  const candidates = threshold != null ? [threshold].filter(hot) : range(COOLING_FROM, COOLING_TO, 0.5).filter((limit) => hot(limit) && mild(limit));
+  // Sans assez de jours à 22 °C ou moins, le meilleur seuil serait trop haut : une partie de la climatisation passerait en reste.
+  const assumed = threshold == null && !mild(DEFAULT_COOLING) && hot(DEFAULT_COOLING);
+  const best = days.length >= 2 * SIDE_DAYS ? bestLimit(days, y, assumed ? [DEFAULT_COOLING] : candidates, above) : null;
+  if (!best) return { cool: null, problem: 'mild' };
+  // Seuil donné par l'utilisateur : il dit avoir une climatisation, et rien n'a été cherché.
+  if (!significant(best.fit.coef[1], best.fit.se[1], threshold != null ? T_MIN : T_MIN_COOLING)) return { cool: null, problem: 'unclear' };
+  return { cool: { ...best, assumed }, problem: null };
+}
+
 /**
  * Énergie du jour selon la température moyenne.
  * @param {{ T: number, kWh: number }[]} days
  * @param {number|null} threshold seuil de chauffage imposé (°C), null = cherché dans les données
- * @returns {{ heat: null|{limit, slope, se, spread}, cool: null|{limit, slope, se}, base, r2, assumed }}
- *   slope = kWh par jour et par °C ; spread = incertitude relative du total due au choix du seuil ; base = énergie d'un jour sans chauffage ni climatisation ;
- *   assumed = le seuil est une hypothèse, faute de jours assez doux pour le trouver.
+ * @param {number|false|null} cooling seuil de climatisation imposé (°C), null = cherché, false = pas de climatisation
+ * @returns {{ heat: null|{limit, slope, se, spread, assumed}, cool: null|{limit, slope, se, spread, assumed}, coolProblem, base, r2 }}
+ *   slope = kWh par jour et par °C ; spread = incertitude relative du total due au choix du seuil ;
+ *   assumed = le seuil est une hypothèse, faute de jours assez doux pour le trouver ;
+ *   coolProblem = pourquoi aucune climatisation n'est comptée : 'mild' (pas assez de jours chauds), 'unclear' (pas de hausse nette), 'off' ;
+ *   base = énergie d'un jour sans chauffage ni climatisation.
  */
-export function fitTemperature(days, threshold = null) {
+export function fitTemperature(days, threshold = null, cooling = null) {
   const y = days.map((d) => d.kWh);
-  const bothSides = (limit) => days.filter((d) => d.T < limit).length >= SIDE_DAYS && days.filter((d) => d.T >= limit).length >= SIDE_DAYS;
-  const candidates = threshold != null ? [threshold] : range(10, 20, 0.5).filter(bothSides);
-  const assumed = threshold == null && !candidates.length;
-  let heat = null;
-  for (const limit of assumed ? [DEFAULT_THRESHOLD] : candidates) {
-    if (days.filter((d) => d.T < limit).length < SIDE_DAYS) continue;
-    const fit = ols(days.map((d) => [below(d.T, limit)]), y);
-    if (fit && (!heat || fit.sse < heat.fit.sse)) heat = { limit, fit };
-  }
-  if (heat && !significant(heat.fit.coef[1], heat.fit.se[1])) heat = null;
-
-  // Seuils presque aussi bons que le meilleur (vraisemblance, 95 %) : l'écart de total qu'ils donnent s'ajoute à la marge.
-  let spread = 0;
-  if (heat && candidates.length > 1) {
-    const total = (limit, fit) => days.reduce((s, d) => s + fit.coef[1] * below(d.T, limit), 0);
-    const best = total(heat.limit, heat.fit);
-    for (const limit of candidates) {
-      const fit = ols(days.map((d) => [below(d.T, limit)]), y);
-      if (fit && fit.sse <= heat.fit.sse * (1 + 3.84 / (days.length - 3))) spread = Math.max(spread, Math.abs(total(limit, fit) / best - 1));
+  const minus = (part, effect) => (part ? days.map((d, i) => y[i] - part.fit.coef[1] * effect(d.T, part.limit)) : y);
+  let heat = fitHeating(days, y, threshold);
+  let cool = null; let coolProblem = 'off';
+  if (cooling !== false) {
+    ({ cool, problem: coolProblem } = fitCooling(days, minus(heat, below), heat, cooling));
+    if (cool) { // le chauffage avait été cherché sans la climatisation : chacun est réajusté une fois l'autre retiré
+      heat = fitHeating(days, minus(cool, above), threshold);
+      ({ cool, problem: coolProblem } = fitCooling(days, minus(heat, below), heat, cooling));
+      if (!cool) heat = fitHeating(days, y, threshold);
     }
   }
-
-  let cool = null;
-  for (const limit of range(20, 27, 0.5)) {
-    if (!bothSides(limit) || (heat && limit < heat.limit)) continue;
-    const fit = ols(days.map((d) => (heat ? [below(d.T, heat.limit), above(d.T, limit)] : [above(d.T, limit)])), y);
-    if (fit && (!cool || fit.sse < cool.fit.sse)) cool = { limit, fit };
-  }
-  if (cool) {
-    const i = cool.fit.coef.length - 1;
-    if (!significant(cool.fit.coef[i], cool.fit.se[i], T_MIN_COOLING) || (heat && !significant(cool.fit.coef[1], cool.fit.se[1]))) cool = null;
-  }
-  // Le seuil de chauffage avait été cherché sans la climatisation : on le réajuste.
-  if (cool && heat && threshold == null && !assumed) {
-    for (const limit of candidates.filter((c) => c <= cool.limit)) {
-      const fit = ols(days.map((d) => [below(d.T, limit), above(d.T, cool.limit)]), y);
-      if (fit && fit.sse < cool.fit.sse && significant(fit.coef[1], fit.se[1]) && significant(fit.coef[2], fit.se[2], T_MIN_COOLING)) {
-        heat = { ...heat, limit }; cool = { ...cool, fit };
-      }
-    }
-  }
-
-  const fit = cool?.fit ?? heat?.fit;
-  const part = (limit, i) => ({ limit, slope: fit.coef[i], se: fit.se[i] });
-  return {
-    heat: heat && { ...part(heat.limit, 1), spread },
-    cool: cool && part(cool.limit, fit.coef.length - 1),
-    base: fit ? fit.coef[0] : y.reduce((s, v) => s + v, 0) / (y.length || 1),
-    r2: fit ? fit.r2 : 0,
-    assumed: Boolean(heat) && assumed,
-  };
+  const part = (p) => p && { limit: p.limit, slope: p.fit.coef[1], se: p.fit.se[1], spread: p.spread, assumed: p.assumed };
+  const mean = y.reduce((s, v) => s + v, 0) / (y.length || 1);
+  const rest = days.map((d, i) => y[i] - (heat ? heat.fit.coef[1] * below(d.T, heat.limit) : 0) - (cool ? cool.fit.coef[1] * above(d.T, cool.limit) : 0));
+  const base = rest.reduce((s, v) => s + v, 0) / (rest.length || 1);
+  const sst = y.reduce((s, v) => s + (v - mean) ** 2, 0);
+  return { heat: part(heat), cool: part(cool), coolProblem, base, r2: (heat || cool) && sst > 0 ? 1 - rest.reduce((s, v) => s + (v - base) ** 2, 0) / sst : 0 };
 }
 
 /**
@@ -182,7 +195,7 @@ export function fitSignal(rows) {
  * Décompose une courbe de charge.
  * @param {{t: Date, v: number}[]} points total (W)
  * @param {{ name: string, points: {t: Date, v: number}[] }[]} devices appareils mesurés (W)
- * @param {null|{ kind: 'temperature'|'signal', points: {t: Date, v: number}[], threshold?: number|null }} signal
+ * @param {null|{ kind: 'temperature'|'signal', points: {t: Date, v: number}[], threshold?: number|null, cooling?: number|false|null }} signal
  * @returns {null | { rows, parts, step, days, from, to, totalKWh, model, over }}
  *   rows = [{ t, v, x, parts: number[] }] en W, sur les mesures communes au total et aux appareils ;
  *   parts = [{ key: 'device'|'heat'|'cool'|'signal'|'rest', name, kWh, share, margin }], dans l'ordre de rows.parts,
@@ -205,7 +218,7 @@ export function decompose(points, devices = [], signal = null) {
   if (signal) {
     const x = alignSeries(rows, signal.points, step);
     const known = rows.map((r, i) => ({ ...r, x: x[i] })).filter((r) => r.x != null);
-    model = known.length ? (signal.kind === 'temperature' ? temperatureModel(known, step, signal.threshold ?? null) : signalModel(known, step)) : { problem: 'none' };
+    model = known.length ? (signal.kind === 'temperature' ? temperatureModel(known, step, signal.threshold ?? null, signal.cooling ?? null) : signalModel(known, step)) : { problem: 'none' };
     model.known = known.length / rows.length;
     // Sans estimation, les appareils gardent toute leur période. Sinon, on se limite aux mesures où le signal est connu.
     if (!model.problem) rows = known;
@@ -231,7 +244,7 @@ export function decompose(points, devices = [], signal = null) {
 const slotOf = (r, step) => Math.floor((r.start.getUTCHours() * 60 + r.start.getUTCMinutes()) / step);
 const restOf = (r) => r.v - r.device.reduce((s, v) => s + v, 0);
 
-function temperatureModel(rows, step, threshold) {
+function temperatureModel(rows, step, threshold, cooling) {
   const byDay = new Map();
   for (const r of rows) {
     const key = isoDay(r.start);
@@ -244,24 +257,35 @@ function temperatureModel(rows, step, threshold) {
   const days = all.filter((d) => d.n >= (0.9 * 1440) / step); // au changement d'heure, un jour compte 23 h
   const scatter = days.map(({ date, T, kWh }) => ({ date, x: T, kWh }));
   if (days.length < MIN_DAYS) return { problem: 'short', days: days.length, needed: MIN_DAYS };
-  const fit = fitTemperature(days, threshold);
+  const fit = fitTemperature(days, threshold, cooling);
   if (!fit.heat && !fit.cool) return { problem: 'unrelated', scatter, fit };
 
-  // Répartition dans la journée : la même régression, créneau par créneau. Leur somme redonne la pente du jour.
-  const regressors = (T) => [...(fit.heat ? [below(T, fit.heat.limit)] : []), ...(fit.cool ? [above(T, fit.cool.limit)] : [])];
-  const bySlot = new Map();
+  // Répartition dans la journée : les mêmes régressions, créneau par créneau. Leur moyenne redonne la pente du jour.
+  const slots = new Map();
   for (const d of days) for (const r of d.rows) {
     const s = slotOf(r, step);
-    const g = bySlot.get(s) ?? { X: [], y: [] };
-    g.X.push(regressors(d.T)); g.y.push(restOf(r)); bySlot.set(s, g);
+    if (!slots.has(s)) slots.set(s, []);
+    slots.get(s).push({ T: d.T, w: restOf(r) });
   }
-  const slopes = new Map([...bySlot].map(([s, g]) => [s, ols(g.X, g.y)?.coef.slice(1)]));
-  const part = (key, i) => ({
+  const { heat, cool } = fit;
+  const slopes = new Map([...slots].map(([s, list]) => {
+    const slope = (rows, y, effect, limit) => ols(rows.map((r) => [effect(r.T, limit)]), y)?.coef[1] ?? 0;
+    let h = heat ? slope(list, list.map((r) => r.w), below, heat.limit) : 0;
+    let c = 0;
+    // Chaque effet se mesure une fois l'autre retiré ; quelques passages suffisent, les deux se recouvrent peu.
+    for (let k = 0; cool && k < 6; k++) {
+      const mild = list.filter((r) => isMild(r.T, heat));
+      c = slope(mild, mild.map((r) => r.w - (heat ? h * below(r.T, heat.limit) : 0)), above, cool.limit);
+      if (heat) h = slope(list, list.map((r) => r.w - c * above(r.T, cool.limit)), below, heat.limit);
+    }
+    return [s, { heat: h, cool: c }];
+  }));
+  const part = (key, effect) => ({
     key,
-    relative: Math.hypot(1.96 * fit[key].se / fit[key].slope, fit[key].spread ?? 0),
-    power: (r) => (slopes.get(slotOf(r, step))?.[i] ?? 0) * regressors(temps.get(isoDay(r.start)))[i],
+    relative: Math.hypot(1.96 * fit[key].se / fit[key].slope, fit[key].spread),
+    power: (r) => (slopes.get(slotOf(r, step))?.[key] ?? 0) * effect(temps.get(isoDay(r.start)), fit[key].limit),
   });
-  return { fit, scatter, days: days.length, parts: [fit.heat && part('heat', 0), fit.cool && part('cool', fit.heat ? 1 : 0)].filter(Boolean) };
+  return { fit, scatter, days: days.length, parts: [heat && part('heat', below), cool && part('cool', above)].filter(Boolean) };
 }
 
 function signalModel(rows, step) {
