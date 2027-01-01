@@ -7,7 +7,7 @@ import { fetchDynamics, fetchOffers, fetchTempo, offerCondition, offerPowers, ra
 const frDate = (iso) => iso.split('-').reverse().join('/');
 const html = (target) => `
   <h4>Offres du marché</h4>
-  <p class="market-note">Combien paierais-tu par an avec les offres vendues aujourd'hui, abonnement et taxes compris, pour la même consommation ? Options base, heures creuses et Tempo ; les offres à prix dynamique se saisissent à la main, sous la liste. « Choisir » met les prix de l'offre dans ${target}. <a href="docs.html#offres">Comment est-ce calculé ?</a></p>
+  <p class="market-note">Options base, heures creuses et Tempo ; les offres à prix dynamique se saisissent à la main, sous la liste. « Choisir » met les prix de l'offre dans ${target}. <a href="docs.html#offres">Comment est-ce calculé ?</a></p>
   <button type="button" class="ghost small" data-load aria-expanded="false">Afficher les offres</button>
   <p class="market-note" data-status role="status"></p>
   <div data-body hidden>
