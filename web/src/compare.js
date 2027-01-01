@@ -52,12 +52,15 @@ export function compareProfile(a, b) {
  * @param {{step?: number, agg?: 'mean'|'max', cap?: number, metric?: 'power'|'co2'}} opts options de la heatmap ;
  *   en 'co2', les mesures portent une intensité `g` (attachCo2), chaque case est une somme (g) et agg et cap sont sans effet
  * @returns {null | {a, b, delta, deltaMean, meanA, meanB, colorMax, days, from, to, onlyA, onlyB,
- *   energyA, energyB, totalA, totalB, nightA, nightB, peakA, peakB}}
+ *   energyA, energyB, totalA, totalB, nightA, nightB, peakA, peakB, baseA, baseB, rushA, rushB, bMoreShare}}
  *   a, b = lignes affichées (agrégation et plafond de la heatmap) ; delta = écart B − A de ces lignes ;
  *   deltaMean, meanA, meanB = mêmes calculs en moyenne (histogrammes, énergies, profil) ;
  *   colorMax = borne commune de l'échelle de couleur ; onlyA / onlyB = jours présents d'un seul côté ;
  *   energy = kWh ; total = kWh ou g de CO2 selon la grandeur ; night = part de ce total la nuit ;
  *   peak = mesure de puissance la plus forte sur les jours communs ({ w, t }, t = fin de l'intervalle) ;
+ *   base = talon (W) : puissance dépassée 90 % du temps (10e centile des mesures des jours communs) ;
+ *   rush = heure de pointe habituelle : créneau (au pas `step`) de plus forte puissance moyenne ({ slot, step, w }) ;
+ *   bMoreShare = part des créneaux communs où B dépasse A (consommation, ou émissions en 'co2') ;
  *   null s'il n'y a aucun créneau commun.
  */
 export function comparePoints(pa, pb, { step = 60, agg = 'mean', cap: capW = 0, metric = 'power' } = {}) {
@@ -88,10 +91,23 @@ export function comparePoints(pa, pb, { step = 60, agg = 'mean', cap: capW = 0, 
     for (const p of pts) if (common.has(isoDay(new Date(p.t.getTime() - 60_000))) && (!best || p.v > best.v)) best = p;
     return best && { w: best.v, t: best.t };
   };
+  const onCommon = (pts) => pts.filter((p) => common.has(isoDay(new Date(p.t.getTime() - 60_000))));
+  const baseOf = (pts) => quantile(onCommon(pts).map((p) => p.v).sort((x, y) => x - y), 0.1) ?? 0;
+  const rushOf = (pts) => {
+    const acc = new Map();
+    for (const r of aggregate(onCommon(pts), { step, agg: 'mean' })) {
+      const x = acc.get(r.slot) ?? { s: 0, n: 0 };
+      x.s += r.raw; x.n += 1; acc.set(r.slot, x);
+    }
+    let best = null;
+    for (const [slot, { s, n }] of acc) if (!best || s / n > best.w) best = { slot, step, w: s / n };
+    return best;
+  };
+  const deltaMean = deltaRows(meanA, meanB);
   return {
     a, b, meanA, meanB,
     delta: deltaRows(a, b),
-    deltaMean: deltaRows(meanA, meanB),
+    deltaMean,
     colorMax: cap > 0 ? cap : quantile(sorted, 0.99) || 1,
     days: days.length,
     from: days[0],
@@ -106,6 +122,11 @@ export function comparePoints(pa, pb, { step = 60, agg = 'mean', cap: capW = 0, 
     nightB: totalB ? total(meanB.filter(isNight)) / totalB : 0,
     peakA: peakOf(pa),
     peakB: peakOf(pb),
+    baseA: baseOf(pa),
+    baseB: baseOf(pb),
+    rushA: rushOf(pa),
+    rushB: rushOf(pb),
+    bMoreShare: deltaMean.length ? deltaMean.filter((r) => r.raw > 0).length / deltaMean.length : 0,
   };
 }
 

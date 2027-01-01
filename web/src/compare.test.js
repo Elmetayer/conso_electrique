@@ -43,6 +43,10 @@ describe('comparePoints', () => {
     expect(c.peakA.w).toBe(3000);
     expect(c.peakA.t.toISOString()).toBe('2026-01-01T00:30:00.000Z'); // première mesure à 3 000 W
     expect(c.peakB.w).toBe(2000);
+    expect(c.baseA).toBe(1000);
+    expect(c.baseB).toBe(2000);
+    expect(c.rushA).toMatchObject({ slot: 0, step: 60, w: 3000 }); // premier créneau à 3 000 W
+    expect(c.bMoreShare).toBeCloseTo(16 / 24); // B (2 kW) dépasse A le jour (1 kW), pas la nuit (3 kW)
     expect(c.colorMax).toBe(3000);
     expect(comparePoints(a, b, { step: 60, cap: 2500 }).colorMax).toBe(2500);
   });

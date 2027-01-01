@@ -444,3 +444,5 @@ details.ideal-card:not(.block) > summary { padding: 0.7rem 0.9rem; }
 .compare-sources { display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; margin: 0 0 0.6rem; font-size: 0.92rem; }
 .compare-sources span { display: inline-flex; align-items: center; gap: 0.35rem; }
 .compare-sources i { width: 0.75rem; height: 0.75rem; border-radius: 2px; display: inline-block; }
+.compare .kpi-value { font-size: 1.15rem; white-space: nowrap; }
+.compare .kpis { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
