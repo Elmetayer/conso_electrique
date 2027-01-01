@@ -114,7 +114,7 @@ export function longHeatmap(rows, { cap, width = 720, margins = null, colorMax =
   if (!margins) return heat;
 
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#c2410c';
-  const fill = (d) => (d.v < 0 ? '#2563eb' : metric === 'co2' ? CO2_COLOR : accent);
+  const fill = (d) => (d.v < 0 ? '#2563eb' : metric === 'co2' ? CO2_COLOR : isDelta(metric) ? COMPARE_COLORS.B : accent);
   const M = metric === 'co2' || metric === 'deltaCo2' ? co2MarginUnits(margins.byDay, metric === 'deltaCo2') : MARGIN_UNITS[metric];
   const slotData = margins.bySlot.map((d) => ({ ...d, v: M.slot.conv(d.value) }));
   const dayData = margins.byDay.map((d) => ({ ...d, v: M.day.conv(d.value) }));
@@ -567,8 +567,9 @@ export function sweepChart(sweep, { width = 480, current = null } = {}) {
 }
 
 /** Message affiché à la place d'un graphique. */
-// Couleurs des deux compteurs comparés (A = couleur d'accent de l'application, B = bleu)
-export const COMPARE_COLORS = { A: '#c2410c', B: '#2563eb' };
+// Couleurs des deux compteurs comparés, celles de l'écart B − A : rouge quand B consomme plus, bleu quand
+// il consomme moins (A = bleu, B = rouge, dans toutes les vues de la comparaison)
+export const COMPARE_COLORS = { A: '#2563eb', B: '#b91c1c' };
 
 /**
  * Profil journalier moyen de deux compteurs superposés (sortie de compareProfile()).

@@ -1148,6 +1148,7 @@ function makePanel(panelEl) {
   const cKpisEl = panelEl.querySelector('[data-compare-kpis]');
   const cChartEl = panelEl.querySelector('[data-compare-chart]');
   const cViewNoteEl = panelEl.querySelector('[data-compare-view-note]');
+  const cSourcesEl = panelEl.querySelector('[data-compare-sources]');
   const cModeWrap = panelEl.querySelector('[data-profile-mode-wrap]');
   const cModeEl = panelEl.querySelector('[data-profile-mode]');
   const cDemoBtn = panelEl.querySelector('[data-compare-demo]');
@@ -1228,10 +1229,27 @@ function makePanel(panelEl) {
   const dmy = (iso) => iso.split('-').reverse().join('/');
   function compareHeading(who, label) {
     const h = document.createElement('h4');
-    const i = document.createElement('i');
-    i.style.background = COMPARE_COLORS[who];
-    h.append(i, `${who} · ${label}`);
+    h.textContent = `${who} · ${label}`;
     return h;
+  }
+  /**
+   * Rappel des deux sources en haut de la comparaison. Couleurs (A bleu, B rouge, comme l'écart B − A) sauf en
+   * côte à côte, où les deux cartes ont la même échelle de rouges et où une couleur par compteur tromperait.
+   */
+  function renderSources(labelA, labelB, colored) {
+    cSourcesEl.replaceChildren(...[['A', labelA], ['B', labelB]].map(([who, label]) => {
+      const span = document.createElement('span');
+      if (colored) {
+        const i = document.createElement('i');
+        i.style.background = COMPARE_COLORS[who];
+        span.append(i);
+      }
+      const b = document.createElement('strong');
+      b.textContent = who;
+      if (colored) b.style.color = COMPARE_COLORS[who];
+      span.append(b, ` · ${label}`);
+      return span;
+    }));
   }
 
   function renderCompare(width, { view, cap, agg, step, metric }) {
@@ -1286,6 +1304,7 @@ function makePanel(panelEl) {
     cModeEl.options[0].text = co2 ? 'les émissions moyennes (g CO₂)' : 'la puissance moyenne (kW)';
     cModeEl.options[1].text = `la forme seulement (% ${co2 ? 'des émissions' : "de l'énergie"})`;
     const mode = cViews.find((r) => r.checked)?.value ?? 'side';
+    renderSources(labelA, labelB, mode !== 'side');
     cModeWrap.hidden = mode !== 'profile';
     const month = view === 'month';
     if (mode === 'side') {
@@ -1302,7 +1321,7 @@ function makePanel(panelEl) {
       }
       cChartEl.replaceChildren(pair);
     } else if (mode === 'delta') {
-      cViewNoteEl.innerHTML = 'Une seule carte : <strong style="color:#b91c1c">rouge</strong> quand B ' + (co2 ? 'émet' : 'consomme') + ' plus que A sur le créneau, <strong style="color:#2563eb">bleu</strong> quand il ' + (co2 ? 'émet' : 'consomme') + ' moins.' +
+      cViewNoteEl.innerHTML = `Une seule carte : <strong style="color:${COMPARE_COLORS.B}">rouge</strong> quand B ` + (co2 ? 'émet' : 'consomme') + ` plus que A sur le créneau, <strong style="color:${COMPARE_COLORS.A}">bleu</strong> quand il ` + (co2 ? 'émet' : 'consomme') + ' moins.' +
         (month ? '' : ' En marge : écart moyen par créneau (en haut) et écart ' + (co2 ? 'd’émissions' : 'd’énergie') + ' de chaque jour (à droite).');
       cChartEl.replaceChildren(month ? monthHeatmap(c.delta, { width })
         : longHeatmap(c.delta, { width, margins: marginals(c.deltaMean) }));
