@@ -48,6 +48,14 @@ describe('fitTemperature', () => {
     expect(f.cool.slope).toBeCloseTo(1.5, 0);
     expect(f.heat.slope).toBeCloseTo(2, 1);
   });
+  it("ne prend pas la température maximale d'un hiver pour le seuil de chauffage", () => {
+    const winter = Array.from({ length: 52 }, (_, i) => 5 + 7 * Math.sin(i / 4) + noise(i)); // de -3 à 13 °C
+    const load = (limit) => winter.map((T, i) => ({ T, kWh: 10 + 2 * Math.max(0, limit - T) + 0.5 * noise(i + 999) }));
+    const f = fitTemperature(load(16));
+    expect(f.heat.assumed).toBe(true); expect(f.heat.limit).toBe(15); expect(f.heat.spread).toBeGreaterThan(0.1);
+    const clear = fitTemperature(load(10.5)); // palier bien visible : le seuil trouvé est gardé
+    expect(clear.heat.assumed).toBe(false); expect(Math.abs(clear.heat.limit - 10.5)).toBeLessThan(1);
+  });
   it("trouve une petite climatisation malgré un chauffage très variable d'un jour à l'autre", () => {
     const days = year.map((T, i) => ({ T, kWh: 8 + 4 * Math.max(0, 15 - T) * (1 + 0.4 * noise(i + 77)) + Math.max(0, T - 20.5) + 0.5 * noise(i + 999) }));
     const f = fitTemperature(days);
