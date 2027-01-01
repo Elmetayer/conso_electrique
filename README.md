@@ -7,7 +7,7 @@ Visualisez la consommation de votre compteur Linky sous forme de heatmaps (jour 
 - **Mon compteur Linky** : courbe de charge via [conso.boris.sh](https://conso.boris.sh). On renseigne d'abord le PRM et le token ; l'application propose ensuite une période d'après l'historique déjà gardé par le relais et les appels encore possibles.
 - **Un ou plusieurs fichiers** : CSV ou Excel (Enedis, fournisseur…), colonnes et unité reconnues automatiquement, vue « par mois » ou « par jour », sans limite de durée.
 - **Comparer deux PRM** : consommation d'un second compteur (API ou fichier) face au premier, en heatmaps côte à côte, en heatmap d'écart ou en profil journalier.
-- **Décomposer la consommation** : retire du total des appareils mesurés (fichier de courbe de charge) et estime la part liée à la température du département (ODRÉ, complété par Open-Meteo pour les dernières semaines) ou à un autre signal.
+- **Décomposer la consommation** : retire du total des appareils mesurés (fichier de courbe de charge) et estime la part liée à la température du département, chauffage et climatisation (ODRÉ, complété par Open-Meteo pour les dernières semaines) ou à un autre signal.
 - **CO₂** : un choix sur la carte convertit la consommation en grammes de CO₂, selon l'intensité de la production française à chaque créneau (RTE éco2mix, lu directement sur ODRÉ).
 - **Heure du pic** : dans « Tension réseau », l'heure de votre pic de consommation comparée à celle du pic national (RTE éco2mix).
 - **Tarif idéal** : la forme de tarif (plages, saisons, jours chers, prix spot) qui donne la facture la plus basse dans « Coût de ma consommation », ou qui rembourse une batterie dans « Batterie » ; on peut aussi décrire son propre tarif à règles.
