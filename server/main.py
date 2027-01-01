@@ -182,6 +182,11 @@ def relay(api_type: str, query: str, auth: str, client: str) -> tuple[int, bytes
         status, body = fetch_upstream(api_type, query, auth)
         if api_type in historique.CURVES and status >= 400 and re.search(rb"no.?data.?found", body, re.I):
             status, body = 200, b'{"grandeur": []}'  # Enedis signale ainsi une période sans mesure
+        elif api_type in historique.CURVES and status == 404 and b"sous-ressource" in body:
+            # « La sous-ressource demandée n existe pas » : courbe pas (encore) publiée. Ce peut être passager, donc
+            # rien n'est enregistré ; le code permet au site de passer à la tranche suivante.
+            body = json.dumps({"status": 404, "code": "courbe_absente",
+                               "message": "Enedis ne fournit pas de courbe de charge sur cette période"}).encode()
         if status == 200:
             _historique.add(api_type, prm, bearer(auth), debut, fin, body, politique.paris_now(time.time()).date())
         cache_store(key, status, body, time.time(), politique.cache_ttl(status, body, debut, fin))
@@ -449,11 +454,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(500, "L'historique est momentanément illisible, réessayez plus tard", cors)
         if period:
             days = {d: v for d, v in days.items() if period[0] <= d < period[1]}
-        today = politique.paris_now(time.time()).date()
+        paris = politique.paris_now(time.time())
+        today = paris.date()
+        # La nuit, la veille n'est pas encore publiée : la demander gâcherait un appel
+        api_end = today - timedelta(days=1) if paris.hour < historique.PUBLICATION_HOUR else today
         body = {
             "actif": _historique.active,
             # Dates de fin exclues, comme pour conso.boris.sh
-            "plage_api": {"debut": (today - timedelta(days=historique.API_MAX_DAYS)).isoformat(), "fin": today.isoformat()},
+            "plage_api": {"debut": (today - timedelta(days=historique.API_MAX_DAYS)).isoformat(), "fin": api_end.isoformat()},
             "jours": {d: v["p"] if period else len(v["p"]) for d, v in days.items()},
             "provisoires": [d for d, v in days.items() if not v["ok"]],  # incomplets : à redemander
         }

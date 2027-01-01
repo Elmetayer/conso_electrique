@@ -292,3 +292,20 @@ def test_fichier_illisible_jamais_ecrase(tmp_path, monkeypatch):
 def test_sans_volume_historique_desactive(server):
     data = json.loads(get(server[0], HISTORY, H)[2])
     assert data["actif"] is False and data["jours"] == {}
+
+
+def test_courbe_pas_encore_publiee(history, monkeypatch):
+    base, _, folder = history
+    enedis = json.dumps({"status": 404, "message": "The Enedis API returned an error", "error": {
+        "error": "Not Found", "error_description": "La sous-ressource demandée n existe pas."}}, ensure_ascii=False).encode()
+    monkeypatch.setattr(main, "fetch_upstream", lambda *a: (404, enedis))
+    status, _, body = get(base, URL_PATH, H)
+    assert status == 404 and json.loads(body)["code"] == "courbe_absente"
+    assert not folder.exists()  # peut-être passager : rien n'est tenu pour définitif
+
+
+@pytest.mark.parametrize("utc, fin", [("2027-01-01T23:22", "2027-01-01"), ("2027-01-02T07:00", "2027-01-02")])
+def test_la_veille_n_est_proposee_que_le_matin(server, monkeypatch, utc, fin):
+    now = datetime.fromisoformat(utc + "+00:00").timestamp()
+    monkeypatch.setattr(main.time, "time", lambda: now)
+    assert json.loads(get(server[0], HISTORY, H)[2])["plage_api"]["fin"] == fin

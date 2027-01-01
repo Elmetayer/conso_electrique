@@ -34,6 +34,8 @@ CURVES = ("courbe_de_charge_consommation", "courbe_de_charge_production")
 SETTLED_DAYS = 3  # au-delà, un jour incomplet le restera (même règle que web/src/days.js)
 API_MAX_DAYS = int(os.environ.get("API_MAX_DAYS", "730"))  # profondeur supposée de la courbe de charge chez Enedis
 
+PUBLICATION_HOUR = int(os.environ.get("PUBLICATION_HOUR", "6"))  # avant (heure de Paris), la veille n'est pas proposée
+
 
 def _digest(use: bytes, prm: str, token: str) -> bytes:
     return hashlib.blake2b(f"{prm}|{token}".encode(), person=use, digest_size=32).digest()

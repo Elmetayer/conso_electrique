@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { apiRange, parseTimestamp } from './data.js';
-import { addDays, missingChunks, pointsOf, proposeRange, reachableDays } from './days.js';
+import { absentNote, addDays, missingChunks, pointsOf, proposeRange, reachableDays } from './days.js';
 
 const TODAY = '2026-12-22';
 const curve = ({ dateDebut, dateFin }) => {
@@ -94,5 +94,13 @@ describe('reachableDays et missingChunks comptent pareil', () => {
       expect(cost(n)).toBeLessThanOrEqual(calls);
       if (n < 60) expect(cost(n + 1)).toBe(calls + 1);
     }
+  });
+});
+
+describe('absentNote', () => {
+  it('distingue la veille, pas encore publiée, des jours plus anciens', () => {
+    expect(absentNote([], TODAY)).toBe('');
+    expect(absentNote([{ dateDebut: '2026-12-21', dateFin: TODAY }], TODAY)).toMatch(/^la courbe du 21\/12\/2026 n'est pas encore publiée/);
+    expect(absentNote([{ dateDebut: '2026-12-01', dateFin: '2026-12-08' }], TODAY)).toBe('Enedis ne fournit pas de courbe du 01/12/2026 au 07/12/2026');
   });
 });
