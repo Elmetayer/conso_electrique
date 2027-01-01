@@ -26,6 +26,7 @@ export function mountDecompose(root, { store, cache, getState, width, isShown })
   const source = $('source');
   const dept = $('dept');
   const threshold = $('threshold');
+  const cooling = $('cooling'); // seuil de climatisation : '' = cherché, 'none' = pas de climatisation
   const devices = []; // { id, name, points }
   let importId = 0;
   let file = null; // courbe importée { name, points }
@@ -42,6 +43,7 @@ export function mountDecompose(root, { store, cache, getState, width, isShown })
   dept.value = store.get(DEPT_KEY, '');
   if (dept.selectedIndex < 0) dept.value = '';
   threshold.append(new Option('Automatique', ''), ...Array.from({ length: 11 }, (_, i) => new Option(`${i + 10} °C`, String(i + 10))));
+  cooling.append(new Option('Automatique', ''), ...Array.from({ length: 10 }, (_, i) => new Option(`${i + 18} °C`, String(i + 18))), new Option('Pas de climatisation', 'none'));
 
   // ---------- Appareils mesurés ----------
   // Chaque choix de fichier ajoute un appareil ; « Corriger la lecture » remplace celui du dernier fichier.
@@ -93,7 +95,7 @@ export function mountDecompose(root, { store, cache, getState, width, isShown })
     $('dept-wrap').hidden = source.value !== 'temperature' || getState().demo;
     $('signal-file-wrap').hidden = !isFile();
     if (!isFile()) hideCorrection(signalInput);
-    $('threshold-wrap').hidden = !isTemperature();
+    for (const name of ['threshold-wrap', 'cooling-wrap', 'cooling-hint']) $(name).hidden = !isTemperature();
   }
   source.addEventListener('change', () => {
     // un fichier de température et un autre signal ne se remplacent pas l'un l'autre
@@ -104,6 +106,7 @@ export function mountDecompose(root, { store, cache, getState, width, isShown })
   });
   dept.addEventListener('change', () => { store.set(DEPT_KEY, dept.value || null); temperatureError = ''; render(); });
   threshold.addEventListener('change', () => render());
+  cooling.addEventListener('change', () => render());
   bindFileImport(signalInput, {
     signal: true,
     onPoints: (points, name) => { file = { name, points }; render(); },
@@ -139,11 +142,11 @@ export function mountDecompose(root, { store, cache, getState, width, isShown })
   }
 
   function currentSignal(state) {
-    const limit = threshold.value ? +threshold.value : null;
-    if (isFile()) return file && { kind: isTemperature() ? 'temperature' : 'signal', points: file.points, threshold: limit };
+    const limits = { threshold: threshold.value ? +threshold.value : null, cooling: cooling.value === 'none' ? false : cooling.value ? +cooling.value : null };
+    if (isFile()) return file && { kind: isTemperature() ? 'temperature' : 'signal', points: file.points, ...limits };
     if (source.value !== 'temperature' || !(dept.value || state.demo)) return null;
     const points = departmentSeries(state);
-    return points && { kind: 'temperature', points, threshold: limit };
+    return points && { kind: 'temperature', points, ...limits };
   }
 
   // ---------- Exemple ----------
@@ -178,8 +181,13 @@ export function mountDecompose(root, { store, cache, getState, width, isShown })
       constant: "Ce signal est presque identique tous les jours aux mêmes heures : impossible de distinguer son effet de tes habitudes. S'il s'agit de la consommation d'un appareil, ajoute-le plutôt comme appareil mesuré.",
       opposite: 'Ta consommation baisse quand ce signal monte : aucune part ne lui est attribuée.',
     }[model.problem];
-    if (text) return { text, kind: 'error' };
     const { fit } = model;
+    const noCooling = !isTemperature() || !fit || fit.cool ? '' : {
+      mild: ' Climatisation : pas assez de jours chauds dans la période pour la mesurer.',
+      unclear: cooling.value ? ` Climatisation : ta consommation n'augmente pas nettement au-dessus de ${cooling.value} °C.` : ' Climatisation : aucune hausse nette de la consommation les jours chauds.',
+      off: '',
+    }[fit.coolProblem];
+    if (text) return { text: text + (noCooling ?? ''), kind: 'error' };
     const partial = model.known < 0.999 ? ` Calcul limité aux ${days} jours où ${isTemperature() ? 'la température' : 'le signal'} est connu${isTemperature() ? 'e' : ''}.${latest}` : '';
     if (!isTemperature()) {
       return { text: `Quand le signal augmente de 1, ta puissance augmente d'environ ${fmt(fit.slope, Math.abs(fit.slope) < 10 ? 2 : 0)} W. Il explique ${fmt(fit.r2 * 100)} % des variations de consommation à heure égale. Sa part est comptée à partir de son niveau le plus bas (${fmt(fit.floor, 1)}).${partial}` };
@@ -191,8 +199,9 @@ export function mountDecompose(root, { store, cache, getState, width, isShown })
     bits.push(`Un jour sans ${without}, tu consommes environ ${fmt(fit.base, 1)} kWh${devices.length ? ', appareils mesurés déduits' : ''}.`);
     bits.push(`La température explique ${fmt(fit.r2 * 100)} % des variations d'un jour à l'autre.`);
     return {
-      text: bits.join(' ') + completed + partial,
-      warning: fit.assumed ? `La période compte trop peu de jours doux pour trouver le seuil de chauffage : ${fmt(fit.heat.limit)} °C est supposé, et la part du chauffage en dépend beaucoup. Charge une période avec des jours au-dessus de 18 °C, ou choisis le seuil toi-même.` : '',
+      text: bits.join(' ') + noCooling + completed + partial,
+      warning: [fit.heat?.assumed ? `La période compte trop peu de jours doux pour trouver le seuil de chauffage : ${fmt(fit.heat.limit)} °C est supposé, et la part du chauffage en dépend beaucoup. Charge une période avec des jours au-dessus de 18 °C, ou choisis le seuil toi-même.` : '',
+        fit.cool?.assumed ? `Presque tous les jours de la période sont chauds : le seuil de climatisation (${fmt(fit.cool.limit)} °C) est supposé. Charge une période avec des jours plus doux, ou choisis le seuil toi-même.` : ''].filter(Boolean).join(' '),
     };
   }
 
@@ -220,7 +229,7 @@ export function mountDecompose(root, { store, cache, getState, width, isShown })
 
   function compute(state) {
     const signal = currentSignal(state);
-    const deps = [state.points, signal?.points, signal?.kind, signal?.threshold, ...devices.map((d) => d.points)];
+    const deps = [state.points, signal?.points, signal?.kind, signal?.threshold, signal?.cooling, ...devices.map((d) => d.points)];
     if (!last || last.deps.length !== deps.length || deps.some((d, i) => d !== last.deps[i])) {
       last = { deps, result: devices.length || signal ? decompose(state.points, devices, signal) : undefined };
     }
