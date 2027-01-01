@@ -326,30 +326,34 @@ function makePanel(panelEl) {
     onChange(raw) { store.set(TARIFF_KEY, editOffer(tariffRaw().offer, raw)); panel.syncTariff(); },
   });
   tariffForm.set(tariffRaw());
-  // Offre du marché choisie : rappelée en tête de « Mon tarif », avec le retour au tarif précédent
-  const chosenEl = panelEl.querySelector('[data-offer-chosen]');
-  function renderChosen() {
-    const raw = tariffRaw(); const { offer } = raw;
-    chosenEl.hidden = !offer;
-    if (!offer) return;
-    const line = document.createElement('p'); const name = document.createElement('strong');
-    name.textContent = offerName(raw);
-    line.append('Offre choisie : ', name, offer.abo != null ? ` · ${offer.kva} kVA, abonnement ${fmt(offer.abo, 2)} €/mois (non compté dans les coûts ci-dessous)` : '');
-    const more = document.createElement('p');
-    more.textContent = offer.manual && !currentTariff() ? 'Il reste à saisir la part fixe par kWh, TTC (champ « + €/kWh TTC »).'
-      : calendarMisses(currentTariff(), state.points) ? 'Les couleurs Tempo gardées avec cette offre ne couvrent pas toutes tes mesures : choisis-la à nouveau dans la liste pour les mettre à jour.' : '';
-    const back = document.createElement('button');
-    back.type = 'button'; back.className = 'ghost small';
-    back.textContent = toTariff(withoutOffer(raw)) ? 'Revenir à mon tarif précédent' : 'Retirer cette offre';
-    back.addEventListener('click', () => setMyTariff(withoutOffer(raw)));
-    chosenEl.replaceChildren(line, ...(more.textContent ? [more] : []), back);
+  /** Rappel de l'offre choisie dans `el`, avec le retour au tarif d'avant ; renvoie la fonction qui le met à jour. */
+  function mountChosen(el, label, getRaw, setRaw) {
+    return () => {
+      const raw = getRaw(); const { offer } = raw;
+      el.hidden = !offer;
+      if (!offer) return;
+      const tariff = toTariff(raw);
+      const line = document.createElement('p'); const name = document.createElement('strong');
+      name.textContent = offerName(raw);
+      line.append(`${label} : `, name, offer.abo != null ? ` · ${offer.kva} kVA, abonnement ${fmt(offer.abo, 2)} €/mois (non compté dans les coûts ci-dessous)` : '');
+      const more = document.createElement('p');
+      more.textContent = offer.manual && !tariff ? 'Il reste à saisir la part fixe par kWh, TTC (champ « + €/kWh TTC »).'
+        : calendarMisses(tariff, state.points) ? 'Les couleurs Tempo gardées avec cette offre ne couvrent pas toutes tes mesures : choisis-la à nouveau dans la liste pour les mettre à jour.' : '';
+      const back = document.createElement('button');
+      back.type = 'button'; back.className = 'ghost small';
+      back.textContent = toTariff(withoutOffer(raw)) ? 'Revenir au tarif précédent' : 'Retirer cette offre';
+      back.addEventListener('click', () => setRaw(withoutOffer(raw)));
+      el.replaceChildren(line, ...(more.textContent ? [more] : []), back);
+    };
   }
+  const showChosen = (el, raw) => { el.closest('.tariff-box').scrollIntoView({ block: 'start' }); if (raw.offer) el.focus({ preventScroll: true }); };
+  const chosenEl = panelEl.querySelector('[data-offer-chosen]');
+  const renderChosen = mountChosen(chosenEl, 'Offre choisie', tariffRaw, setMyTariff);
   function setMyTariff(raw) {
     store.set(TARIFF_KEY, raw);
     tariffForm.set(raw);
     panel.syncTariff();
-    chosenEl.closest('.tariff-box').scrollIntoView({ block: 'start' });
-    if (raw.offer) chosenEl.focus({ preventScroll: true });
+    showChosen(chosenEl, raw);
   }
   /** Heures creuses du compteur : celles de mon tarif (option ou règle « heures creuses »), sinon les plages par défaut. */
   function getMeterRanges() {
@@ -571,8 +575,39 @@ function makePanel(panelEl) {
   const fromCurrent = () => { const r = tariffRaw(); return { ...r, hp: r.hp || r.base, offer: r.offer ? { ...r.offer, before: undefined } : null }; };
   if (testRaw.kind) testForm.set(testRaw);
 
+  // Offre testée avec la batterie : indépendante de celle de « Mon tarif »
+  const testChosenEl = panelEl.querySelector('[data-boffer-chosen]');
+  const testOffersEl = panelEl.querySelector('[data-boffers]');
+  const renderTestChosen = mountChosen(testChosenEl, 'Offre testée', () => testRaw, setTestTariff);
+  function setTestTariff(raw) {
+    saveTest({ ...raw, mode: 'other', rules: raw.rules, offer: raw.offer ?? null });
+    testForm.set(testRaw);
+    setMode('other');
+    showChosen(testChosenEl, testRaw);
+  }
+  const testRanges = () => {
+    const own = testRaw.offer && meterRanges(testRaw, toTariff(testRaw), DEFAULT_RANGES);
+    return own ? { ranges: own, own: true } : getMeterRanges();
+  };
+  const testOffers = mountOffers(testOffersEl, {
+    target: 'le tarif testé',
+    getPoints: () => state.priced ?? state.points,
+    getRanges: testRanges,
+    chosen: () => testRaw.offer?.key,
+    onChoose: (o) => setTestTariff(chooseOffer(testRaw, o, testRanges())),
+    onManual: (name, t) => setTestTariff(chooseManual(testRaw, name, t, testRanges())),
+    kva: () => store.get(KVA_KEY, 6),
+    onKva: (v) => store.set(KVA_KEY, v),
+  });
+  function renderTestOffers() {
+    renderTestChosen();
+    if (testRaw.mode !== 'other') testChosenEl.hidden = true;
+    testOffersEl.hidden = testRaw.mode !== 'other';
+    if (testRaw.mode === 'other') testOffers.render();
+  }
+
   const MODE_NOTES = {
-    other: 'Un tarif à essayer, sans toucher à ton tarif actuel : change l\'option, les prix ou les plages.',
+    other: 'Un tarif à essayer, sans toucher à « Mon tarif » : choisis une offre du marché plus bas, ou change l\'option, les prix ou les plages.',
     advice: 'Quel tarif faut-il au minimum pour qu\'une batterie fasse faire des économies ? Indique le prix des heures pleines et les plages d\'heures creuses : l\'application cherche le prix des heures creuses à ne pas dépasser, donc le plus petit écart entre les deux.',
     ideal: 'Quelle forme de tarif rembourse la batterie en s\'écartant le moins possible des prix du marché ? L\'application compare plusieurs plages, saisons et règles liées au prix spot, à facture inchangée sans batterie. Il lui faut ton tarif actuel et le prix de la batterie. Compte 10 à 30 secondes pour un an de données.',
   };
@@ -580,7 +615,7 @@ function makePanel(panelEl) {
     const { mode } = testRaw;
     const t = currentTariff();
     for (const r of bModes) r.checked = r.value === mode;
-    panelEl.querySelector('[data-bmode-note]').textContent = mode !== 'current' ? `${mode === 'other' && offerName(testRaw) ? `Offre testée : « ${offerName(testRaw)} ». ` : mode === 'ideal' && t?.name ? `Tarif actuel : « ${t.name} ». ` : ''}${MODE_NOTES[mode]}`
+    panelEl.querySelector('[data-bmode-note]').textContent = mode !== 'current' ? `${mode === 'ideal' && t?.name ? `Tarif actuel : « ${t.name} ». ` : ''}${MODE_NOTES[mode]}`
       : t ? `${tariffLabel(t).replace(/^./, (c) => c.toUpperCase())}.${t.kind === 'base' ? ' Le prix est le même à toute heure : une batterie ne peut rien y gagner, sauf en revendant au réseau. Essaie un autre tarif, ou le conseil.' : ''}`
         : 'Ton tarif n\'est pas encore renseigné : la simulation se fera au prix spot seulement.';
     bCurrentEl.hidden = mode !== 'current';
@@ -589,6 +624,7 @@ function makePanel(panelEl) {
     testForm.show(mode === 'advice' ? ['hp', 'ranges'] : null);
     bEditBtn.hidden = mode !== 'current' && !(mode === 'ideal' && !t);
     bEditBtn.textContent = t ? 'Modifier mon tarif' : 'Renseigner mon tarif';
+    renderTestOffers();
     bCopyBtn.hidden = mode === 'current' || mode === 'ideal' || !t;
     bRunBtn.textContent = { advice: 'Chercher le tarif minimum', ideal: 'Chercher le tarif idéal' }[mode] ?? 'Lancer la simulation';
     bResult.hidden = mode === 'advice' || mode === 'ideal' || !state.battery;
@@ -1389,6 +1425,7 @@ function makePanel(panelEl) {
       renderBatteryTariff();
       renderChosen();
       offers.render();
+      renderTestOffers();
       scheduleUpdate();
       if (!state.priced) return;
       const m = summarizeMarket(state.priced);
@@ -1432,6 +1469,7 @@ function makePanel(panelEl) {
       decomposition.render();
       renderChosen();
       offers.render();
+      renderTestOffers();
       if (state.priced && !bForm.dataset.coverageFor) { bForm.dataset.coverageFor = '1'; renderCoverage(); }
       renderKpis(kpisEl, priceKpisEl, summarize(state.points), market, market && tariffSummary(), currentTariff());
       syncEmpty();

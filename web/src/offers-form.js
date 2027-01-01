@@ -1,12 +1,12 @@
-// Bloc « Offres du marché » dans « Mon tarif » (onglet « Coût de ma consommation ») : offres classées par facture annuelle, chargées à la demande.
+// Bloc « Offres du marché », dans « Mon tarif » et dans le tarif testé avec une batterie : offres classées par facture annuelle, chargées à la demande.
 import { offerKey } from './offer-choice.js';
 import { DYNAMIC_LIST, blankDynamic, rulesOffers } from './offers-rules.js';
 import { fetchDynamics, fetchOffers, fetchTempo, offerCondition, offerPowers, rankOffers, yearlyUse } from './offers.js';
 
 const frDate = (iso) => iso.split('-').reverse().join('/');
-const HTML = `
+const html = (target) => `
   <h4>Offres du marché</h4>
-  <p class="market-note">Combien paierais-tu par an avec les offres vendues aujourd'hui, abonnement et taxes compris, pour la même consommation ? Options base, heures creuses et Tempo ; les offres à prix dynamique se saisissent à la main, sous la liste. « Choisir » met les prix de l'offre dans « Mon tarif ». <a href="docs.html#offres">Comment est-ce calculé ?</a></p>
+  <p class="market-note">Combien paierais-tu par an avec les offres vendues aujourd'hui, abonnement et taxes compris, pour la même consommation ? Options base, heures creuses et Tempo ; les offres à prix dynamique se saisissent à la main, sous la liste. « Choisir » met les prix de l'offre dans ${target}. <a href="docs.html#offres">Comment est-ce calculé ?</a></p>
   <button type="button" class="ghost small" data-load aria-expanded="false">Afficher les offres</button>
   <p class="market-note" data-status role="status"></p>
   <div data-body hidden>
@@ -27,7 +27,7 @@ const HTML = `
       <p><strong>Offres à prix dynamique : à saisir toi-même</strong></p>
       <p>Fournisseurs cités par le Médiateur national de l'énergie, relevés chaque semaine sur sa fiche. Elle ne donne pas leurs prix : ils ne sont donc pas dans la liste ci-dessus.</p>
       <ul></ul>
-      <p>Pour les essayer, ouvre la grille tarifaire du fournisseur, puis « Saisir ses prix » : « Mon tarif », ci-dessus, se remplit avec le prix de gros et la TVA déjà posés. Il te reste à ajouter la part fixe par kWh, TTC : acheminement, accise et marge. Si elle change selon l'heure ou la saison, ajoute une règle. L'abonnement n'est pas compté : compare-le à part. Le calcul utilise les prix de gros passés : il ne prédit pas ta prochaine facture.</p>
+      <p>Pour les essayer, ouvre la grille tarifaire du fournisseur, puis « Saisir ses prix » : le prix de gros et la TVA sont posés dans ${target}, ci-dessus. Il te reste à ajouter la part fixe par kWh, TTC : acheminement, accise et marge. Si elle change selon l'heure ou la saison, ajoute une règle. L'abonnement n'est pas compté : compare-le à part. Le calcul utilise les prix de gros passés : il ne prédit pas ta prochaine facture.</p>
     </div>
     <details data-others hidden><summary></summary><p class="market-note"></p></details>
     <p class="market-note">Source : <a href="https://comparateur-offres.energie-info.fr" rel="noopener">comparateur d'offres du Médiateur national de l'énergie</a> (energie-info.fr), relevé du <span data-date></span>, <a href="https://www.data.gouv.fr/datasets/6b01ea35f8ef12cde1145907" rel="noopener">publié par Boncourant</a> (<a href="https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf" rel="noopener">Licence Ouverte 2.0</a>). Couleurs et prix Tempo : RTE et CRE, via <a href="https://jourtempo.fr" rel="noopener">Jour Tempo</a> (Licence Ouverte 2.0)<span data-tempo-date></span>. Fournisseurs à prix dynamique : <a href="${DYNAMIC_LIST.url}" rel="noopener">fiche du Médiateur</a><span data-dynamics-date></span>. Tarif réglementé : <a href="https://www.data.gouv.fr/datasets/historique-des-tarifs-reglementes-de-vente-delectricite-pour-les-consommateurs-residentiels" rel="noopener">Commission de régulation de l'énergie (CRE)</a>. Liste non exhaustive. Le relevé ne dit pas si un prix est fixe ou révisable : vérifie-le, avec le prix, chez le fournisseur avant de souscrire.</p>
@@ -39,10 +39,10 @@ const node = (tag, text, className = '') => { const e = document.createElement(t
 /**
  * `getPoints()` : mesures affichées ; `getRanges()` : { ranges, own } heures creuses du compteur (own : saisies
  * par l'utilisateur) ; `kva` / `onKva` : puissance retenue ; `chosen()` : repère de l'offre choisie (offerKey) ;
- * `onChoose(offre)` : en faire mon tarif ; `onManual(nom, tarif)` : saisir à la main les prix d'un fournisseur dynamique.
+ * `onChoose(offre)` : reprendre ses prix dans `target`, tel qu'il est nommé à l'écran ; `onManual(nom, tarif)` : saisir à la main les prix d'un fournisseur dynamique.
  */
-export function mountOffers(el, { getPoints, getRanges, kva, onKva, chosen, onChoose, onManual }) {
-  el.innerHTML = HTML;
+export function mountOffers(el, { getPoints, getRanges, kva, onKva, chosen, onChoose, onManual, target = '« Mon tarif »' }) {
+  el.innerHTML = html(target);
   const $ = (name) => el.querySelector(`[data-${name}]`);
   let data = null; let tempo = null; let dynamics = DYNAMIC_LIST; let all = false;
 
@@ -57,7 +57,7 @@ export function mountOffers(el, { getPoints, getRanges, kva, onKva, chosen, onCh
     name.append(document.createElement('br'), node('small', `${o.avg != null ? `${fmt(o.avg, 4)} €/kWh en moyenne pour toi` : o.opt === 'base' ? `${fmt(o.base, 4)} €/kWh` : `HP ${fmt(o.hp, 4)} €, HC ${fmt(o.hc, 4)} €`} ; ${fmt(o.abo, 2)} €/mois`, 'muted'));
     const btn = node('button', picked ? 'Offre choisie ✓' : 'Choisir', 'ghost small');
     btn.type = 'button';
-    btn.title = 'Utiliser les prix de cette offre dans « Mon tarif »';
+    btn.title = `Utiliser les prix de cette offre dans ${target}`;
     btn.setAttribute('aria-label', `${picked ? 'Offre choisie' : 'Choisir'} : ${o.f}, ${o.o}`);
     btn.addEventListener('click', () => onChoose(o));
     name.append(document.createElement('br'), btn);
@@ -83,6 +83,7 @@ export function mountOffers(el, { getPoints, getRanges, kva, onKva, chosen, onCh
   function render() {
     const points = getPoints();
     if (!data || !points?.length) return;
+    if ([...$('kva').options].some((x) => Number(x.value) === kva())) $('kva').value = String(kva()); // changée dans l'autre liste
     const { ranges, own } = getRanges();
     const use = yearlyUse(points, ranges);
     if (!use) return;
