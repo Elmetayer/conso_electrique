@@ -1148,6 +1148,7 @@ function makePanel(panelEl) {
   const cKpisEl = panelEl.querySelector('[data-compare-kpis]');
   const cChartEl = panelEl.querySelector('[data-compare-chart]');
   const cViewNoteEl = panelEl.querySelector('[data-compare-view-note]');
+  const cSourcesEl = panelEl.querySelector('[data-compare-sources]');
   const cModeWrap = panelEl.querySelector('[data-profile-mode-wrap]');
   const cModeEl = panelEl.querySelector('[data-profile-mode]');
   const cDemoBtn = panelEl.querySelector('[data-compare-demo]');
@@ -1228,10 +1229,27 @@ function makePanel(panelEl) {
   const dmy = (iso) => iso.split('-').reverse().join('/');
   function compareHeading(who, label) {
     const h = document.createElement('h4');
-    const i = document.createElement('i');
-    i.style.background = COMPARE_COLORS[who];
-    h.append(i, `${who} · ${label}`);
+    h.textContent = `${who} · ${label}`;
     return h;
+  }
+  /**
+   * Rappel des deux sources en haut de la comparaison. Couleurs (A bleu, B rouge, comme l'écart B − A) sauf en
+   * côte à côte, où les deux cartes ont la même échelle de rouges et où une couleur par compteur tromperait.
+   */
+  function renderSources(labelA, labelB, colored) {
+    cSourcesEl.replaceChildren(...[['A', labelA], ['B', labelB]].map(([who, label]) => {
+      const span = document.createElement('span');
+      if (colored) {
+        const i = document.createElement('i');
+        i.style.background = COMPARE_COLORS[who];
+        span.append(i);
+      }
+      const b = document.createElement('strong');
+      b.textContent = who;
+      if (colored) b.style.color = COMPARE_COLORS[who];
+      span.append(b, ` · ${label}`);
+      return span;
+    }));
   }
 
   function renderCompare(width, { view, cap, agg, step, metric }) {
@@ -1269,23 +1287,38 @@ function makePanel(panelEl) {
     const d = c.totalB - c.totalA;
     const digits = (v) => (Math.abs(v) < 100 ? 1 : 0);
     const pct = c.totalA ? `${signed((d / c.totalA) * 100)} % par rapport à A` : '';
-    const night = `A\u00a0${fmt(c.nightA * 100)}\u00a0% · B\u00a0${fmt(c.nightB * 100)}\u00a0%`;
+    // Pic de puissance de chaque compteur sur les jours communs (mesure Linky la plus forte), aussi en CO2
+    const when = (t) => `${String(t.getUTCDate()).padStart(2, '0')}/${String(t.getUTCMonth() + 1).padStart(2, '0')} à ${String(t.getUTCHours()).padStart(2, '0')}h${String(t.getUTCMinutes()).padStart(2, '0')}`;
+    const peak = ['Pic de puissance', `A\u00a0${fmt(c.peakA.w / 1000, 1)} · B\u00a0${fmt(c.peakB.w / 1000, 1)}\u00a0kW`,
+      `${c.peakA.w ? `B ${signed(((c.peakB.w - c.peakA.w) / c.peakA.w) * 100)} % · ` : ''}A le ${when(c.peakA.t)}, B le ${when(c.peakB.t)}`];
+    // Talon, heure de pointe habituelle (puissance, même en CO2) et part du temps où B dépasse A
+    const hm = (min) => `${Math.floor(min / 60) % 24}h${min % 60 ? String(min % 60).padStart(2, '0') : ''}`;
+    const slotText = (r) => (r ? `${hm(r.slot * r.step)}–${hm((r.slot + 1) * r.step)}` : '—');
+    const habits = [
+      ['Talon de consommation', `A\u00a0${fmt(c.baseA)} · B\u00a0${fmt(c.baseB)}\u00a0W`, 'puissance dépassée 90 % du temps (veille, froid…)'],
+      ['Heure de pointe habituelle', `A\u00a0${slotText(c.rushA)} · B\u00a0${slotText(c.rushB)}`,
+        `en moyenne : A\u00a0${fmt((c.rushA?.w ?? 0) / 1000, 1)}\u00a0kW, B\u00a0${fmt((c.rushB?.w ?? 0) / 1000, 1)}\u00a0kW`],
+      [`Temps où B ${co2 ? 'émet' : 'consomme'} plus que A`, `${fmt(c.bMoreShare * 100)}\u00a0%`, 'des créneaux communs'],
+    ];
     const perKWh = (g, kWh) => (kWh ? fmt(g / kWh, 1) : '—');
     renderTiles(cKpisEl, co2 ? [
       ['Émissions A', fmtCo2(c.totalA), `${labelA} · ${fmtCo2(c.totalA / c.days)}/jour`],
       ['Émissions B', fmtCo2(c.totalB), `${labelB} · ${fmtCo2(c.totalB / c.days)}/jour`],
       ['Écart B − A', `${d > 0 ? '+' : d < 0 ? '−' : ''}${fmtCo2(Math.abs(d))}`, pct],
       ['Intensité moyenne (g/kWh)', `A\u00a0${perKWh(c.totalA, c.energyA)} · B\u00a0${perKWh(c.totalB, c.energyB)}`, 'plus bas : aux heures moins carbonées'],
-      ['Part de nuit (22 h – 6 h)', night, 'des émissions de chaque compteur'],
+      peak,
+      ...habits,
     ] : [
       ['Énergie A', `${fmt(c.energyA, digits(c.energyA))} kWh`, `${labelA} · ${fmt(c.energyA / c.days, 1)} kWh/jour`],
       ['Énergie B', `${fmt(c.energyB, digits(c.energyB))} kWh`, `${labelB} · ${fmt(c.energyB / c.days, 1)} kWh/jour`],
       ['Écart B − A', `${signed(d, digits(d))} kWh`, pct],
-      ['Part de nuit (22 h – 6 h)', night, 'de l’énergie de chaque compteur'],
+      peak,
+      ...habits,
     ]);
     cModeEl.options[0].text = co2 ? 'les émissions moyennes (g CO₂)' : 'la puissance moyenne (kW)';
     cModeEl.options[1].text = `la forme seulement (% ${co2 ? 'des émissions' : "de l'énergie"})`;
     const mode = cViews.find((r) => r.checked)?.value ?? 'side';
+    renderSources(labelA, labelB, mode !== 'side');
     cModeWrap.hidden = mode !== 'profile';
     const month = view === 'month';
     if (mode === 'side') {
@@ -1302,7 +1335,7 @@ function makePanel(panelEl) {
       }
       cChartEl.replaceChildren(pair);
     } else if (mode === 'delta') {
-      cViewNoteEl.innerHTML = 'Une seule carte : <strong style="color:#b91c1c">rouge</strong> quand B ' + (co2 ? 'émet' : 'consomme') + ' plus que A sur le créneau, <strong style="color:#2563eb">bleu</strong> quand il ' + (co2 ? 'émet' : 'consomme') + ' moins.' +
+      cViewNoteEl.innerHTML = `Une seule carte : <strong style="color:${COMPARE_COLORS.B}">rouge</strong> quand B ` + (co2 ? 'émet' : 'consomme') + ` plus que A sur le créneau, <strong style="color:${COMPARE_COLORS.A}">bleu</strong> quand il ` + (co2 ? 'émet' : 'consomme') + ' moins.' +
         (month ? '' : ' En marge : écart moyen par créneau (en haut) et écart ' + (co2 ? 'd’émissions' : 'd’énergie') + ' de chaque jour (à droite).');
       cChartEl.replaceChildren(month ? monthHeatmap(c.delta, { width })
         : longHeatmap(c.delta, { width, margins: marginals(c.deltaMean) }));

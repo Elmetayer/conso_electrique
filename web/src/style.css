@@ -231,7 +231,6 @@ label.inline input[type=number] { width: 6.5rem; flex: 0 0 6.5rem; }
 .compare-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .compare-pair.stacked { grid-template-columns: 1fr; }
 .compare-pair h4 { margin: 0.3rem 0 0.2rem; font-size: 0.92rem; display: flex; align-items: center; gap: 0.4rem; }
-.compare-pair h4 i { width: 0.7rem; height: 0.7rem; border-radius: 2px; display: inline-block; }
 .compare-pair > div { overflow-x: auto; }
 .compare [hidden] { display: none !important; }
 
@@ -442,3 +441,8 @@ details.ideal-card:not(.block) > summary { padding: 0.7rem 0.9rem; }
 .dynamics ul { margin: 0 0 0.5rem; padding-left: 1.2rem; }
 .dynamics li { margin: 0.3rem 0; }
 .dynamics p:last-child { margin-bottom: 0; }
+.compare-sources { display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; margin: 0 0 0.6rem; font-size: 0.92rem; }
+.compare-sources span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.compare-sources i { width: 0.75rem; height: 0.75rem; border-radius: 2px; display: inline-block; }
+.compare .kpi-value { font-size: 1.15rem; white-space: nowrap; }
+.compare .kpis { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
