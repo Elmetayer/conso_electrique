@@ -1287,19 +1287,22 @@ function makePanel(panelEl) {
     const d = c.totalB - c.totalA;
     const digits = (v) => (Math.abs(v) < 100 ? 1 : 0);
     const pct = c.totalA ? `${signed((d / c.totalA) * 100)} % par rapport à A` : '';
-    const night = `A\u00a0${fmt(c.nightA * 100)}\u00a0% · B\u00a0${fmt(c.nightB * 100)}\u00a0%`;
+    // Pic de puissance de chaque compteur sur les jours communs (mesure Linky la plus forte), aussi en CO2
+    const when = (t) => `${String(t.getUTCDate()).padStart(2, '0')}/${String(t.getUTCMonth() + 1).padStart(2, '0')} à ${String(t.getUTCHours()).padStart(2, '0')}h${String(t.getUTCMinutes()).padStart(2, '0')}`;
+    const peak = ['Pic de puissance', `A\u00a0${fmt(c.peakA.w / 1000, 1)} · B\u00a0${fmt(c.peakB.w / 1000, 1)}\u00a0kW`,
+      `${c.peakA.w ? `B ${signed(((c.peakB.w - c.peakA.w) / c.peakA.w) * 100)} % · ` : ''}A le ${when(c.peakA.t)}, B le ${when(c.peakB.t)}`];
     const perKWh = (g, kWh) => (kWh ? fmt(g / kWh, 1) : '—');
     renderTiles(cKpisEl, co2 ? [
       ['Émissions A', fmtCo2(c.totalA), `${labelA} · ${fmtCo2(c.totalA / c.days)}/jour`],
       ['Émissions B', fmtCo2(c.totalB), `${labelB} · ${fmtCo2(c.totalB / c.days)}/jour`],
       ['Écart B − A', `${d > 0 ? '+' : d < 0 ? '−' : ''}${fmtCo2(Math.abs(d))}`, pct],
       ['Intensité moyenne (g/kWh)', `A\u00a0${perKWh(c.totalA, c.energyA)} · B\u00a0${perKWh(c.totalB, c.energyB)}`, 'plus bas : aux heures moins carbonées'],
-      ['Part de nuit (22 h – 6 h)', night, 'des émissions de chaque compteur'],
+      peak,
     ] : [
       ['Énergie A', `${fmt(c.energyA, digits(c.energyA))} kWh`, `${labelA} · ${fmt(c.energyA / c.days, 1)} kWh/jour`],
       ['Énergie B', `${fmt(c.energyB, digits(c.energyB))} kWh`, `${labelB} · ${fmt(c.energyB / c.days, 1)} kWh/jour`],
       ['Écart B − A', `${signed(d, digits(d))} kWh`, pct],
-      ['Part de nuit (22 h – 6 h)', night, 'de l’énergie de chaque compteur'],
+      peak,
     ]);
     cModeEl.options[0].text = co2 ? 'les émissions moyennes (g CO₂)' : 'la puissance moyenne (kW)';
     cModeEl.options[1].text = `la forme seulement (% ${co2 ? 'des émissions' : "de l'énergie"})`;

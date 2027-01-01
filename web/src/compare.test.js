@@ -40,6 +40,9 @@ describe('comparePoints', () => {
     const c = comparePoints(a, b, { step: 60 });
     expect(c.nightA).toBeCloseTo((8 * 3) / (8 * 3 + 16 * 1));
     expect(c.nightB).toBeCloseTo(8 / 24);
+    expect(c.peakA.w).toBe(3000);
+    expect(c.peakA.t.toISOString()).toBe('2026-01-01T00:30:00.000Z'); // première mesure à 3 000 W
+    expect(c.peakB.w).toBe(2000);
     expect(c.colorMax).toBe(3000);
     expect(comparePoints(a, b, { step: 60, cap: 2500 }).colorMax).toBe(2500);
   });

@@ -148,7 +148,7 @@
       <ul>
         <li><strong>Charger B</strong> : par l'API (PRM et token ; laissé vide, le token est celui saisi pour A, utile si un même compte conso.boris.sh couvre les deux compteurs) ou par un fichier (CSV ou Excel), que A vienne de l'API ou d'un fichier : les quatre combinaisons fonctionnent. Par l'API, B est demandé sur la fin de la période de A, sur 30 jours au plus et selon les appels restants aujourd'hui pour ce PRM (21 jours le premier jour). Si A est plus long, seuls ces jours sont comparés ; pour comparer toute la période, importez le fichier Enedis de B.</li>
         <li><strong>Même réglages que la carte</strong> : pas de temps, agrégation (moyenne ou maximum), plafond et vue (par jour ou par mois). Seuls les créneaux présents dans les deux séries sont comparés ; les jours présents d'un seul côté sont signalés.</li>
-        <li><strong>Chiffres clés</strong> : énergie de A et de B, écart B − A (en kWh et en %), et part de l'énergie consommée la nuit (créneaux de 22 h à 6 h). Les énergies sont toujours calculées sur la moyenne des mesures, même si la carte affiche le maximum.</li>
+        <li><strong>Chiffres clés</strong> : énergie de A et de B, écart B − A (en kWh et en %), et pic de puissance de chaque compteur (la mesure Linky la plus forte sur les jours communs, avec sa date et l'écart de B par rapport à A). Les énergies sont toujours calculées sur la moyenne des mesures, même si la carte affiche le maximum.</li>
       </ul>
       <table>
         <tr><th>Vue</th><th>Ce qu'elle montre</th></tr>
