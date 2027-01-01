@@ -607,7 +607,7 @@ function makePanel(panelEl) {
   }
 
   const MODE_NOTES = {
-    other: 'Un tarif à essayer, sans toucher à « Mon tarif » : choisis une offre du marché plus bas, ou change l\'option, les prix ou les plages.',
+    other: 'Un tarif à essayer, sans toucher à « Mon tarif » : choisis une offre du marché, ou change l\'option, les prix ou les plages.',
     advice: 'Quel tarif faut-il au minimum pour qu\'une batterie fasse faire des économies ? Indique le prix des heures pleines et les plages d\'heures creuses : l\'application cherche le prix des heures creuses à ne pas dépasser, donc le plus petit écart entre les deux.',
     ideal: 'Quelle forme de tarif rembourse la batterie en s\'écartant le moins possible des prix du marché ? L\'application compare plusieurs plages, saisons et règles liées au prix spot, à facture inchangée sans batterie. Il lui faut ton tarif actuel et le prix de la batterie. Compte 10 à 30 secondes pour un an de données.',
   };
