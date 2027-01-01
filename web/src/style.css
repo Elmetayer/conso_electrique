@@ -80,6 +80,24 @@ button:disabled { opacity: 0.6; cursor: wait; }
 .status[data-kind='ok'] { color: var(--ok); }
 .status[data-kind='error'] { color: var(--error); }
 
+/* Avancement d'un chargement : se remplit à chaque morceau reçu, défile quand il n'est pas mesurable */
+.progress { display: block; position: relative; overflow: hidden; height: 6px; min-width: 8rem; border-radius: 3px; background: var(--line); }
+.progress i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.25s; }
+.progress.unknown i { width: 35%; animation: progress-run 1.4s ease-in-out infinite alternate; }
+@keyframes progress-run { to { transform: translateX(186%); } }
+@media (prefers-reduced-motion: reduce) { .progress i { transition: none; } .progress.unknown i { width: 100%; opacity: 0.45; animation: none; } }
+.status + .progress, [data-status] + .progress { margin: 0.35rem 0; }
+.actions .progress { flex: 1 1 8rem; max-width: 16rem; }
+.progress-rows:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.5rem 1rem; }
+.progress-rows.sources { margin-bottom: 1rem; }
+.progress-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.15rem 0.5rem; font-size: 0.8rem; color: var(--muted); }
+.progress-row .progress { flex: 1 0 100%; }
+.progress-row .progress-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.progress-row[data-state='ok'] .progress i { background: var(--ok); }
+.progress-row[data-state='error'] .progress i { background: var(--error); }
+.progress-row[data-state='error'] .progress-count { color: var(--error); }
+.placeholder .progress-rows { max-width: 18rem; margin: 0.8rem auto 0; }
+
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
 .kpis:empty { display: none; }
 .kpi { display: flex; flex-direction: column; padding: 0.7rem 0.9rem; border: 1px solid var(--line); border-radius: 8px; }

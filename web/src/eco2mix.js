@@ -33,7 +33,9 @@ export function parseRecords(records, field) {
 }
 
 /** Champ `field` sur [debut, fin[ (jours de Paris) : Map(ms du début du quart d'heure -> valeur). `label` préfixe les erreurs. */
-export async function fetchEco2mix({ debut, fin, field, label }) {
+export async function fetchEco2mix({ debut, fin, field, label, onProgress = () => {} }) {
+  let done = 0;
+  onProgress(0, DATASETS.length);
   const params = new URLSearchParams({
     select: `date_heure,${field}`,
     where: `date_heure >= date'${debut}' and date_heure < date'${fin}' and ${field} is not null`,
@@ -44,7 +46,9 @@ export async function fetchEco2mix({ debut, fin, field, label }) {
     try { res = await fetch(`${API}/${id}/exports/json?${params}`); }
     catch { throw new Error(`${label} : le service open data de RTE (ODRÉ) est injoignable.`); }
     if (!res.ok) throw new Error(`${label} : le service open data de RTE (ODRÉ) répond une erreur ${res.status}.`);
-    return res.json();
+    const records = await res.json();
+    onProgress(++done, DATASETS.length);
+    return records;
   }));
   const values = parseRecords(parts.flat(), field);
   if (!values.size) throw new Error(`${label} : aucune donnée éco2mix sur cette période.`);

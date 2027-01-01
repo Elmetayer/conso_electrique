@@ -42,7 +42,7 @@ export function summarizeCo2(points) {
 }
 
 /** Intensité sur [debut, fin[ (jours de Paris) : Map(ms du début du quart d'heure -> g/kWh). */
-export const fetchCo2 = ({ debut, fin }) => fetchEco2mix({ debut, fin, field: FIELD, label: 'Intensité CO₂' });
+export const fetchCo2 = ({ debut, fin, onProgress }) => fetchEco2mix({ debut, fin, onProgress, field: FIELD, label: 'Intensité CO₂' });
 
 /** Intensité fictive (données d'exemple) : plus forte l'hiver et le soir, plus faible en milieu de journée. */
 export function demoCo2(points) {

@@ -46,7 +46,7 @@ export function completeTemperatures(official, recent) {
  * @returns {Promise<{ points: {t: Date, v: number, estimated?: true}[], partial: boolean }>}
  *   partial = Open-Meteo n'a pas répondu, les derniers jours manquent.
  */
-export async function fetchTemperature({ code, debut, fin, today = isoDay(new Date()) }) {
+export async function fetchTemperature({ code, debut, fin, today = isoDay(new Date()), onProgress = () => {} }) {
   const dept = DEPARTMENTS.find((d) => d.code === code);
   if (!dept) throw new Error('Température : département inconnu.');
   const end = fin < today ? fin : today; // la journée en cours n'est pas terminée
@@ -56,11 +56,14 @@ export async function fetchTemperature({ code, debut, fin, today = isoDay(new Da
     select: 'date_obs,tmoy',
     where: `code_insee_departement='${code}' and date_obs >= date'${recent && recentFrom < debut ? recentFrom : debut}' and date_obs < date'${fin}'`,
   });
+  const total = recent ? 2 : 1; // les derniers jours demandent une seconde source
+  onProgress(0, total);
   let res;
   try { res = await fetch(`${URL_EXPORT}?${params}`); }
   catch { throw new Error('Température : le service open data ODRÉ est injoignable.'); }
   if (!res.ok) throw new Error(`Température : le service open data ODRÉ répond une erreur ${res.status}.`);
   let points = parseTemperatures(await res.json());
+  onProgress(1, total);
   let partial = false;
   if (recent && points.length && points.at(-1).t < Date.parse(end)) {
     try { points = completeTemperatures(points, await fetchRecent(dept)); }

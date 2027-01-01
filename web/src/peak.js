@@ -14,7 +14,7 @@ export const CLOSE_MIN = 60; // écart (minutes) jusqu'auquel deux pics du même
 export const fmtDuration = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60}` : ''}`);
 
 /** Consommation nationale (MW) sur [debut, fin[ : Map(ms du début du quart d'heure -> MW). */
-export const fetchNationalLoad = ({ debut, fin }) => fetchEco2mix({ debut, fin, field: 'consommation', label: 'Consommation nationale' });
+export const fetchNationalLoad = ({ debut, fin, onProgress }) => fetchEco2mix({ debut, fin, onProgress, field: 'consommation', label: 'Consommation nationale' });
 
 /** Créneau du maximum des moyennes { slot, value }, ou null si tout est nul ; à égalité, le premier de la journée. */
 function peakOf(slots, key) {

@@ -19,6 +19,7 @@ import { rulesLabel, tariffDetail } from './rules-form.js';
 import { renderCheapest, renderPayback } from './ideal-form.js';
 import { mountOffers } from './offers-form.js';
 import { calendarMisses, chooseManual, chooseOffer, editOffer, meterRanges, offerName, withoutOffer } from './offer-choice.js';
+import { createTracker, statusLine } from './progress.js';
 import { attachPrices, capturedBy, capturedUnit, compareOffer, demoLoads, demoPrices, fetchDayAhead, parseEuro, pointsIn, priceRange, summarizeMarket, weekWindows } from './prices.js';
 
 const CAP_OPTIONS = [3, 6, 9, 12, 15, 18, 24, 30, 36];
@@ -75,7 +76,7 @@ async function fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus = ()
   const key = DAYS_KEY + prm;
   const today = new Date().toLocaleDateString('sv-SE');
   const kept = document.getElementById('api-form').remember.checked ? store : cache;
-  onStatus('Lecture de l’historique…');
+  onStatus('Lecture de l’historique…', '', [0, 1]);
   const history = await fetchHistory({ prm, token, baseUrl: proxy, dateDebut, dateFin });
   let days = { ...loadedDays(prm), ...finalDays(history) };
   const chunks = missingChunks(days, dateDebut, dateFin);
@@ -83,7 +84,7 @@ async function fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus = ()
   const series = history ? [pointsOf(Object.fromEntries(history.provisoires.map((d) => [d, history.jours[d]])), dateDebut, dateFin)] : [];
   let calls = 0; let relayHits = 0; let stopped = null;
   for (const [i, c] of chunks.entries()) {
-    onStatus(chunks.length > 1 ? `Récupération des données… (tranche ${i + 1} sur ${chunks.length})` : 'Récupération des données…');
+    onStatus(chunks.length > 1 ? `Récupération des données… (tranche ${i + 1} sur ${chunks.length})` : 'Récupération des données…', '', [i, chunks.length]);
     try {
       const pts = await fetchLoadCurve({ prm, token, dateDebut: c.dateDebut, dateFin: c.dateFin, baseUrl: proxy });
       calls += 1;
@@ -202,6 +203,18 @@ function makePanel(panelEl) {
   const kpisEl = panelEl.querySelector('[data-kpis]');
   const priceKpisEl = panelEl.querySelector('[data-kpis-price]');
   const exportsEl = panelEl.querySelector('[data-exports]');
+  // Avancement des données externes : en haut de tous les onglets, et à la place du graphique pour le CO2
+  const sources = createTracker(panelEl.querySelector('[data-sources]'));
+  const co2BarEl = document.createElement('div');
+  co2BarEl.className = 'progress-rows';
+  const co2Source = createTracker(co2BarEl);
+  let stopLoading = new AbortController();
+  /** Attente de l'intensité CO2, ou raison de son absence. */
+  function co2Placeholder() {
+    const el = placeholder(state.co2Error || 'Chargement de l’intensité CO₂…');
+    if (!state.co2Error) el.append(co2BarEl);
+    return el;
+  }
 
   // ---------- Réglages de la carte : vue, pas de temps, agrégation, plafond ----------
   const settings = panelEl.querySelector('[data-settings]').elements;
@@ -248,7 +261,7 @@ function makePanel(panelEl) {
         const { debut, fin } = priceRange(points);
         const key = `optiwatt.co2|${debut}|${fin}`;
         const cached = cache.get(key);
-        intensity = cached ? new Map(cached) : await fetchCo2({ debut, fin });
+        intensity = cached ? new Map(cached) : await co2Source.track('Intensité CO₂ (RTE)', '', (onProgress) => fetchCo2({ debut, fin, onProgress }));
         if (!cached) cache.set(key, [...intensity]);
       }
       co2 = attachCo2(points, intensity);
@@ -419,6 +432,7 @@ function makePanel(panelEl) {
 
   async function loadTension() {
     const id = ++state.tensionLoadId;
+    const { signal } = stopLoading;
     const points = state.points;
     const errors = [];
     let data;
@@ -433,9 +447,9 @@ function makePanel(panelEl) {
       if (cached) data = { hours: new Map(cached.h), days: new Set(cached.d), imb: new Map(cached.i), isp: new Map(cached.p), step: cached.s, load: new Map(cached.l) };
       else {
         const [eco, imb, load] = await Promise.allSettled([
-          fetchEcowatt(monthsBetween(debut, fin)),
-          fetchImbalance({ baseUrl: relayUrl(), debut, fin }),
-          fetchNationalLoad({ debut, fin }),
+          sources.track('Ecowatt', 'mois', (onProgress) => fetchEcowatt(monthsBetween(debut, fin), { onProgress })),
+          sources.track('Déséquilibre', 'mois', (onProgress) => fetchImbalance({ baseUrl: relayUrl(), debut, fin, onProgress, signal })),
+          sources.track('Conso France', '', (onProgress) => fetchNationalLoad({ debut, fin, onProgress })),
         ]);
         for (const r of [eco, imb, load]) if (r.status === 'rejected') errors.push(r.reason.message);
         data = { hours: eco.value?.hours ?? new Map(), days: eco.value?.days ?? new Set(), imb: imb.value?.imb ?? new Map(), isp: imb.value?.isp ?? new Map(), step: imb.value?.step ?? 15, load: load.value ?? new Map() };
@@ -1143,6 +1157,7 @@ function makePanel(panelEl) {
   /** Charge les prix couvrant les mesures (fictifs pour les données d'exemple), puis redessine. */
   async function loadPrices() {
     const id = ++state.loadId;
+    const { signal } = stopLoading;
     const points = state.points;
     let market;
     try {
@@ -1153,7 +1168,7 @@ function makePanel(panelEl) {
         const cached = cache.get(key);
         if (cached) market = { prices: new Map(cached.p), loads: new Map(cached.l) };
         else {
-          market = await fetchDayAhead({ baseUrl: relayUrl(), debut, fin });
+          market = await sources.track('Prix de gros', 'mois', (onProgress) => fetchDayAhead({ baseUrl: relayUrl(), debut, fin, onProgress, signal }));
           cache.set(key, { p: [...market.prices], l: [...market.loads] });
         }
       }
@@ -1214,7 +1229,7 @@ function makePanel(panelEl) {
   const cDemoBtn = panelEl.querySelector('[data-compare-demo]');
   const cClearBtn = panelEl.querySelector('[data-compare-clear]');
   const cViews = [...panelEl.querySelectorAll('[data-compare-view] input[type=radio]')];
-  const cStatus = (msg, kind = '') => { cStatusEl.textContent = msg; cStatusEl.dataset.kind = kind; };
+  const cStatus = statusLine(cStatusEl);
   const savedView = store.get(COMPARE_VIEW_KEY, 'side');
   for (const r of cViews) r.checked = r.value === savedView;
   if (!cViews.some((r) => r.checked)) cViews[0].checked = true;
@@ -1249,7 +1264,7 @@ function makePanel(panelEl) {
       const s = summarize(state.points);
       const dateFin = isoDay(new Date(Date.parse(`${s.to}T00:00:00Z`) + 86_400_000)); // lendemain du dernier jour de A (exclu)
       let n = Math.min(s.days, 30); // relais qui ne dit pas ce qu'il reste
-      cStatus('Lecture de l’historique et des appels restants…');
+      cStatus('Lecture de l’historique et des appels restants…', '', [0, 1]);
       const [b, history] = await Promise.all([fetchBudget({ prm, baseUrl: relayUrl() }), fetchHistory({ prm, token, baseUrl: relayUrl() })]);
       if (b) {
         n = reachableDays({ ...loadedDays(prm), ...finalDays(history) }, dateFin, b.possible, s.days);
@@ -1324,7 +1339,7 @@ function makePanel(panelEl) {
       cNoteEl.textContent = '';
       cViewNoteEl.textContent = '';
       cKpisEl.replaceChildren();
-      cChartEl.replaceChildren(placeholder(state.co2Error || 'Chargement de l’intensité CO₂…'));
+      cChartEl.replaceChildren(co2Placeholder());
       return;
     }
     // Seuls les créneaux communs comptent : l'intensité chargée pour la période de A suffit à B
@@ -1441,6 +1456,10 @@ function makePanel(panelEl) {
       panelEl.hidden = false;
       scrolls = {};
       Object.assign(state, { points, filePrefix: kind === 'api' ? 'optiwatt-courbe' : 'optiwatt-enedis', demo, label, priced: null, priceError: '', tension: null, tensionError: '', co2: null, co2Intensity: null, co2Error: '', co2Loading: null });
+      stopLoading.abort(); // les données de l'ancienne période ne servent plus
+      stopLoading = new AbortController();
+      sources.clear();
+      co2Source.clear();
       weekEl.replaceChildren();
       tensionWeekEl.replaceChildren();
       resetBattery();
@@ -1479,7 +1498,7 @@ function makePanel(panelEl) {
       if (!source) {
         state.chart = null;
         exportsEl.hidden = true;
-        chartEl.replaceChildren(placeholder(co2 ? state.co2Error || 'Chargement de l’intensité CO₂…' : state.priceError || 'Chargement des prix de marché…'));
+        chartEl.replaceChildren(co2 ? co2Placeholder() : placeholder(state.priceError || 'Chargement des prix de marché…'));
         return;
       }
       const rows = aggregate(source, { agg, cap, step, metric });
@@ -1531,13 +1550,8 @@ function selectSource(kind) {
 }
 for (const r of sourceKinds) r.addEventListener('change', () => selectSource(r.value));
 
-const statusOf = (form) => (msg, kind = '') => {
-  const el = form.querySelector('[data-status]');
-  el.textContent = msg;
-  el.dataset.kind = kind;
-};
-const apiStatus = statusOf(apiForm);
-const csvStatus = statusOf(csvForm);
+const apiStatus = statusLine(apiForm.querySelector('[data-status]'));
+const csvStatus = statusLine(csvForm.querySelector('[data-status]'));
 
 /** Affiche de nouvelles mesures et replie le chargement ; seul un avertissement garde sa couleur dans la ligne restante. */
 function showData(points, options) {
@@ -1580,6 +1594,7 @@ let meterRequest = 0;
 function backToStep1() {
   meterRequest += 1; // une réponse encore attendue ne concerne plus ce couple
   meter = null;
+  apiStatus('');
   rangeEl.hidden = rangeEl.disabled = true;
   goBtn.textContent = 'Continuer';
   goBtn.disabled = false;
@@ -1699,7 +1714,7 @@ async function openMeter() {
     return;
   }
   goBtn.disabled = true;
-  apiStatus('Lecture de l’historique et des appels restants…');
+  apiStatus('Lecture de l’historique et des appels restants…', '', [0, 1]);
   if (!await loadMeter()) return; // le couple a changé entre-temps
   goBtn.disabled = false;
   apiStatus('');
@@ -1715,7 +1730,7 @@ apiForm.addEventListener('submit', async (e) => {
   const dateFin = nextDay(apiForm.end.value);
   goBtn.disabled = true;
   try {
-    const { points, origin, partial } = await fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus: (m) => apiStatus(m) });
+    const { points, origin, partial } = await fetchCurve({ prm, token, proxy, dateDebut, dateFin, onStatus: apiStatus });
     showData(points, { kind: 'api', label: `PRM ${prm}` });
     const message = `${points.length} mesures (du ${frDay(dateDebut)} au ${frDay(previousDay(dateFin))})${origin}.`;
     summarizeSource(`PRM ${prm} : ${message}`, partial ? 'error' : '');
