@@ -12,6 +12,7 @@
 // Le prix d'une mesure est la moyenne des quarts d'heure qui la composent.
 
 import { isoDay, parseTimestamp, stepMinutes } from './data.js';
+import { fetchMonths } from './relay.js';
 
 const Q = 15 * 60_000;
 
@@ -140,16 +141,9 @@ export function demoPrices(points) {
 }
 
 /** Récupère les prix (et la conso France) auprès du relais OptiWatt : { prices, loads }. */
-export async function fetchDayAhead({ baseUrl, debut, fin }) {
+export async function fetchDayAhead({ baseUrl, debut, fin, onProgress, signal }) {
   if (!baseUrl) throw new Error("Prix de marché indisponibles : aucune URL de relais n'est configurée (paramètres avancés du compteur Linky).");
-  const url = `${baseUrl.replace(/\/+$/, '')}/api/prix_day_ahead?${new URLSearchParams({ debut, fin })}`;
-  let res;
-  try { res = await fetch(url, { headers: { Accept: 'application/json' } }); }
-  catch { throw new Error('Prix de marché : le relais est injoignable.'); }
-  let body = null;
-  try { body = await res.json(); } catch { /* corps non JSON */ }
-  if (!res.ok) throw new Error(`Prix de marché : ${body?.message ?? `erreur ${res.status}`}`);
-  const market = parsePriceResponse(body);
+  const market = parsePriceResponse(await fetchMonths({ baseUrl, path: '/api/prix_day_ahead', debut, fin, label: 'Prix de marché', onProgress, signal }));
   if (!market.prices.size) throw new Error('Prix de marché : aucune donnée ENTSO-E sur cette période.');
   return market;
 }

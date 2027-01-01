@@ -3,6 +3,7 @@
 import { isoDay } from './data.js';
 import { bindFileImport } from './import-form.js';
 import { decompose, decompositionCsv, demoDevice, demoTemperature, partsByPeriod, partsBySlot } from './decompose.js';
+import { statusLine } from './progress.js';
 import { DEPARTMENTS, fetchTemperature } from './temperature.js';
 import { priceRange } from './prices.js';
 import { PART_COLORS, exportCsv, partsPeriodChart, partsProfileChart, signalScatter } from './charts.js';
@@ -35,9 +36,8 @@ export function mountDecompose(root, { store, cache, getState, width, isShown })
   let pending = null; // clé de la demande de température en cours
   let last = null; // dernier résultat { deps, result }
 
-  const status = (el) => (msg, kind = '') => { el.textContent = msg; el.dataset.kind = kind; };
-  const deviceStatus = status($('device-status'));
-  const signalStatus = status($('signal-status'));
+  const deviceStatus = statusLine($('device-status'));
+  const signalStatus = statusLine($('signal-status'));
 
   dept.append(new Option('À choisir', ''), ...DEPARTMENTS.map((d) => new Option(`${d.code} · ${d.name}`, d.code)));
   dept.value = store.get(DEPT_KEY, '');
@@ -124,8 +124,8 @@ export function mountDecompose(root, { store, cache, getState, width, isShown })
     if (temperatureError) return null;
     if (pending === key) return null;
     pending = key;
-    signalStatus('Chargement des températures…');
-    fetchTemperature({ code: dept.value, debut, fin }).then(({ points: series, partial }) => {
+    const onProgress = (done, total) => { if (pending === key) signalStatus('Chargement des températures…', '', [done, total]); };
+    fetchTemperature({ code: dept.value, debut, fin, onProgress }).then(({ points: series, partial }) => {
       if (pending !== key) return;
       pending = null;
       temperature = { key, points: series, partial };

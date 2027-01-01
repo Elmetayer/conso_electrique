@@ -1,6 +1,7 @@
 // Bloc « Offres du marché », dans « Mon tarif » et dans le tarif testé avec une batterie : offres classées par facture annuelle, chargées à la demande.
 import { offerKey } from './offer-choice.js';
 import { DYNAMIC_LIST, blankDynamic, rulesOffers } from './offers-rules.js';
+import { statusLine } from './progress.js';
 import { fetchDynamics, fetchOffers, fetchTempo, offerCondition, offerPowers, rankOffers, yearlyUse } from './offers.js';
 
 const frDate = (iso) => iso.split('-').reverse().join('/');
@@ -44,6 +45,7 @@ const node = (tag, text, className = '') => { const e = document.createElement(t
 export function mountOffers(el, { getPoints, getRanges, kva, onKva, chosen, onChoose, onManual, target = '« Mon tarif »' }) {
   el.innerHTML = html(target);
   const $ = (name) => el.querySelector(`[data-${name}]`);
+  const status = statusLine($('status'));
   let data = null; let tempo = null; let dynamics = DYNAMIC_LIST; let all = false;
 
   function row(o) {
@@ -110,20 +112,24 @@ export function mountOffers(el, { getPoints, getRanges, kva, onKva, chosen, onCh
   $('load').addEventListener('click', async () => {
     if (data) { toggle($('body').hidden); return; }
     $('load').disabled = true;
-    $('status').textContent = 'Chargement des offres…';
+    let done = 0; let failed = false;
+    const files = [fetchOffers(), fetchTempo(), fetchDynamics()];
+    const show = () => status('Chargement des offres…', '', [done, files.length]);
+    show();
+    for (const f of files) f.then(() => { done += 1; if (done < files.length && !failed) show(); }, () => { failed = true; });
     try {
       let list;
-      [data, tempo, list] = await Promise.all([fetchOffers(), fetchTempo(), fetchDynamics()]);
+      [data, tempo, list] = await Promise.all(files);
       dynamics = list ?? DYNAMIC_LIST;
       renderDynamics();
       const powers = offerPowers(data);
       $('kva').replaceChildren(...powers.map((p) => new Option(`${p} kVA`, String(p))));
       $('kva').value = String(powers.includes(kva()) ? kva() : powers.includes(6) ? 6 : powers[0]);
       toggle(true);
-      $('status').textContent = '';
+      status('');
       render();
     } catch (err) {
-      $('status').textContent = err.message;
+      status(err.message, 'error');
     }
     $('load').disabled = false;
   });

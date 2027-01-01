@@ -10,6 +10,7 @@
 // horodatées en FIN d'intervalle, signaux RTE en DÉBUT d'intervalle.
 
 import { isoDay, parseTimestamp, stepMinutes } from './data.js';
+import { fetchMonths } from './relay.js';
 
 const H = 3_600_000;
 const DAY = 86_400_000;
@@ -156,29 +157,25 @@ export function topTension(points, threshold = DEFAULT_THRESHOLD, n = 8, sort = 
 }
 
 /** Récupère l'archive Ecowatt (fichiers mensuels) ; un mois absent n'est pas une erreur. */
-export async function fetchEcowatt(months, base = ECOWATT_BASE) {
+export async function fetchEcowatt(months, { base = ECOWATT_BASE, onProgress = () => {} } = {}) {
+  let done = 0;
+  onProgress(0, months.length);
   const files = await Promise.all(months.map(async (m) => {
     let res;
     try { res = await fetch(`${base}${m}.json`, { cache: 'no-cache' }); }
     catch { throw new Error('Ecowatt : archive injoignable.'); }
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`Ecowatt : erreur ${res.status} sur l'archive.`);
-    return res.json();
+    if (!res.ok && res.status !== 404) throw new Error(`Ecowatt : erreur ${res.status} sur l'archive.`);
+    const file = res.ok ? await res.json() : null;
+    onProgress(++done, months.length);
+    return file;
   }));
   return parseEcowatt(files.filter(Boolean));
 }
 
 /** Récupère le déséquilibre et le prix des écarts auprès du relais (source ENTSO-E). */
-export async function fetchImbalance({ baseUrl, debut, fin }) {
+export async function fetchImbalance({ baseUrl, debut, fin, onProgress, signal }) {
   if (!baseUrl) throw new Error("Déséquilibre : aucune URL de relais n'est configurée.");
-  const url = `${baseUrl.replace(/\/+$/, '')}/api/desequilibre?${new URLSearchParams({ debut, fin })}`;
-  let res;
-  try { res = await fetch(url, { headers: { Accept: 'application/json' } }); }
-  catch { throw new Error('Déséquilibre : le relais est injoignable.'); }
-  let body = null;
-  try { body = await res.json(); } catch { /* corps non JSON */ }
-  if (!res.ok) throw new Error(`Déséquilibre : ${body?.message ?? `erreur ${res.status}`}`);
-  return parseImbalance(body);
+  return parseImbalance(await fetchMonths({ baseUrl, path: '/api/desequilibre', debut, fin, label: 'Déséquilibre', onProgress, signal }));
 }
 
 /** Signaux fictifs pour les données d'exemple : Ecowatt archivé sur les 60 derniers jours. */
