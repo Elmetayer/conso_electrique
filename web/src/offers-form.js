@@ -61,7 +61,7 @@ export function mountOffers(el, { getPoints, getRanges, kva, onKva, chosen, onCh
     btn.type = 'button';
     btn.title = `Utiliser les prix de cette offre dans ${target}`;
     btn.setAttribute('aria-label', `${picked ? 'Offre choisie' : 'Choisir'} : ${o.f}, ${o.o}`);
-    btn.addEventListener('click', () => onChoose(o));
+    btn.addEventListener('click', () => { fold(); onChoose(o); });
     name.append(document.createElement('br'), btn);
     tr.append(name, node('td', `${fmt(o.bill.total)} €`, 'num'), node('td', gap, 'num'));
     return tr;
@@ -75,7 +75,7 @@ export function mountOffers(el, { getPoints, getRanges, kva, onKva, chosen, onCh
       const btn = node('button', 'Saisir ses prix', 'ghost small');
       btn.type = 'button';
       btn.setAttribute('aria-label', `Saisir les prix de ${f.nom}`);
-      btn.addEventListener('click', () => onManual(f.nom, blankDynamic(f.nom)));
+      btn.addEventListener('click', () => { fold(); onManual(f.nom, blankDynamic(f.nom)); });
       li.append(node('strong', f.nom), ' (', link, ') ', btn);
       return li;
     }));
@@ -109,6 +109,8 @@ export function mountOffers(el, { getPoints, getRanges, kva, onKva, chosen, onCh
     $('load').textContent = open ? 'Masquer les offres' : 'Afficher les offres';
     $('load').setAttribute('aria-expanded', String(open));
   }
+  /** Le choix est fait : la liste se replie, avant que l'appelant ne fasse défiler jusqu'au tarif rempli. */
+  const fold = () => { all = false; toggle(false); };
   $('load').addEventListener('click', async () => {
     if (data) { toggle($('body').hidden); return; }
     $('load').disabled = true;
